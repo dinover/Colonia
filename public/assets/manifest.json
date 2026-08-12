@@ -1,0 +1,570 @@
+{
+  "tileSize": 16,
+  "paletteCount": 40,
+  "palette": [
+    {
+      "key": "cream",
+      "hex": "#f4ecd8",
+      "group": "Base"
+    },
+    {
+      "key": "ink",
+      "hex": "#2b2320",
+      "group": "Base"
+    },
+    {
+      "key": "grassLight",
+      "hex": "#8fc75a",
+      "group": "Pradera"
+    },
+    {
+      "key": "grassMid",
+      "hex": "#6fae3f",
+      "group": "Pradera"
+    },
+    {
+      "key": "grassDark",
+      "hex": "#4f8a2c",
+      "group": "Pradera"
+    },
+    {
+      "key": "grassDot",
+      "hex": "#b8e07a",
+      "group": "Pradera"
+    },
+    {
+      "key": "forestFloor",
+      "hex": "#3f6b2e",
+      "group": "Monte"
+    },
+    {
+      "key": "forestFloorDk",
+      "hex": "#2e5321",
+      "group": "Monte"
+    },
+    {
+      "key": "leaf",
+      "hex": "#2f6b35",
+      "group": "Monte"
+    },
+    {
+      "key": "leafDk",
+      "hex": "#1f4d26",
+      "group": "Monte"
+    },
+    {
+      "key": "leafLt",
+      "hex": "#4a8f4a",
+      "group": "Monte"
+    },
+    {
+      "key": "trunk",
+      "hex": "#6b4423",
+      "group": "Monte"
+    },
+    {
+      "key": "trunkDk",
+      "hex": "#4a2f18",
+      "group": "Monte"
+    },
+    {
+      "key": "rockLight",
+      "hex": "#b8ada0",
+      "group": "Cerro"
+    },
+    {
+      "key": "rockMid",
+      "hex": "#8f8378",
+      "group": "Cerro"
+    },
+    {
+      "key": "rockDark",
+      "hex": "#675c52",
+      "group": "Cerro"
+    },
+    {
+      "key": "dirt",
+      "hex": "#a9773f",
+      "group": "Camino"
+    },
+    {
+      "key": "dirtDk",
+      "hex": "#7a5227",
+      "group": "Camino"
+    },
+    {
+      "key": "waterLight",
+      "hex": "#6fc3e0",
+      "group": "Río"
+    },
+    {
+      "key": "waterMid",
+      "hex": "#3f9fc9",
+      "group": "Río"
+    },
+    {
+      "key": "waterDark",
+      "hex": "#2778a1",
+      "group": "Río"
+    },
+    {
+      "key": "foam",
+      "hex": "#dff4fa",
+      "group": "Río"
+    },
+    {
+      "key": "sandLight",
+      "hex": "#e8d3a0",
+      "group": "Río (orilla)"
+    },
+    {
+      "key": "sandDark",
+      "hex": "#cbb178",
+      "group": "Río (orilla)"
+    },
+    {
+      "key": "wood",
+      "hex": "#8a5a34",
+      "group": "Construcciones"
+    },
+    {
+      "key": "woodDk",
+      "hex": "#5e3a1e",
+      "group": "Construcciones"
+    },
+    {
+      "key": "roofRed",
+      "hex": "#b5453a",
+      "group": "Construcciones"
+    },
+    {
+      "key": "roofRedDk",
+      "hex": "#8a3129",
+      "group": "Construcciones"
+    },
+    {
+      "key": "stoneWall",
+      "hex": "#cbbfa8",
+      "group": "Construcciones"
+    },
+    {
+      "key": "window",
+      "hex": "#f4e07a",
+      "group": "Construcciones"
+    },
+    {
+      "key": "skin",
+      "hex": "#e8b382",
+      "group": "Unidades"
+    },
+    {
+      "key": "hair",
+      "hex": "#4a2f18",
+      "group": "Unidades"
+    },
+    {
+      "key": "clothBlue",
+      "hex": "#4a6fa5",
+      "group": "Unidades"
+    },
+    {
+      "key": "clothBlueDk",
+      "hex": "#33507a",
+      "group": "Unidades"
+    },
+    {
+      "key": "enemySkin",
+      "hex": "#7a3b3b",
+      "group": "Unidades"
+    },
+    {
+      "key": "enemyDark",
+      "hex": "#4a1f1f",
+      "group": "Unidades"
+    },
+    {
+      "key": "furLight",
+      "hex": "#c99a63",
+      "group": "Unidades"
+    },
+    {
+      "key": "furDark",
+      "hex": "#8a6238",
+      "group": "Unidades"
+    },
+    {
+      "key": "hpGreen",
+      "hex": "#5a9c4a",
+      "group": "UI"
+    },
+    {
+      "key": "hpYellow",
+      "hex": "#d9a83c",
+      "group": "UI"
+    }
+  ],
+  "sheets": {
+    "terrain-pradera.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 4,
+      "rows": 1,
+      "frames": [
+        "grass-var0",
+        "grass-var1",
+        "grass-var2",
+        "grass-sand-edge"
+      ]
+    },
+    "terrain-monte.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 3,
+      "rows": 1,
+      "frames": [
+        "forest-var0",
+        "forest-var1",
+        "forest-var2"
+      ]
+    },
+    "terrain-cerro.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 3,
+      "rows": 1,
+      "frames": [
+        "rock-var0",
+        "rock-var1",
+        "rock-var2"
+      ]
+    },
+    "terrain-rio.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 4,
+      "rows": 1,
+      "frames": [
+        "water-frame0",
+        "water-frame1",
+        "sand-water-edge-frame0",
+        "sand-water-edge-frame1"
+      ],
+      "animation": {
+        "water": [
+          0,
+          1
+        ],
+        "sandWaterEdge": [
+          2,
+          3
+        ]
+      },
+      "fps": 2
+    },
+    "terrain-camino.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 4,
+      "rows": 1,
+      "frames": [
+        "path-straight",
+        "path-corner",
+        "path-cross",
+        "path-end"
+      ]
+    },
+    "terrain-transiciones.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 3,
+      "rows": 1,
+      "frames": [
+        "pradera-monte-edge",
+        "pradera-cerro-edge",
+        "monte-cerro-edge"
+      ]
+    },
+    "terrain-arado.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 1,
+      "rows": 1,
+      "frames": [
+        "tilled-soil"
+      ]
+    },
+    "crop-wheat.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 4,
+      "rows": 1,
+      "frames": [
+        "planted",
+        "growing",
+        "mature",
+        "stubble"
+      ],
+      "transparent": false,
+      "notes": "drawn on top of terrain-arado; stages progress left to right"
+    },
+    "prop-weed.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 2,
+      "rows": 1,
+      "frames": [
+        "weed",
+        "weed-removed"
+      ],
+      "transparent": true
+    },
+    "prop-tree.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 3,
+      "rows": 1,
+      "frames": [
+        "tree-var0",
+        "tree-var1",
+        "tree-stump"
+      ],
+      "transparent": true
+    },
+    "prop-rock.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 3,
+      "rows": 1,
+      "frames": [
+        "rock-var0",
+        "rock-var1",
+        "rock-rubble"
+      ],
+      "transparent": true
+    },
+    "building-cabin.png": {
+      "frameW": 48,
+      "frameH": 48,
+      "cols": 1,
+      "rows": 1,
+      "footprintTiles": [
+        3,
+        3
+      ],
+      "role": "townhall-main-base"
+    },
+    "building-barracks.png": {
+      "frameW": 48,
+      "frameH": 32,
+      "cols": 1,
+      "rows": 1,
+      "footprintTiles": [
+        3,
+        2
+      ],
+      "role": "barracks"
+    },
+    "building-hut.png": {
+      "frameW": 32,
+      "frameH": 32,
+      "cols": 1,
+      "rows": 1,
+      "footprintTiles": [
+        2,
+        2
+      ],
+      "role": "hut-expansion-food-storage",
+      "notes": "builds on a path tile"
+    },
+    "building-turret.png": {
+      "frameW": 32,
+      "frameH": 32,
+      "cols": 1,
+      "rows": 1,
+      "footprintTiles": [
+        2,
+        2
+      ],
+      "role": "defensive-turret",
+      "notes": "operator villager sprite drawn separately on top at night"
+    },
+    "building-bridge.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 2,
+      "rows": 1,
+      "frames": [
+        "bridge-horizontal",
+        "bridge-vertical"
+      ],
+      "footprintTiles": [
+        1,
+        1
+      ],
+      "notes": "tileable over consecutive river tiles"
+    },
+    "unit-villager.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 2,
+      "rows": 4,
+      "transparent": true,
+      "rows_map": {
+        "0": "down",
+        "1": "up",
+        "2": "left",
+        "3": "right"
+      },
+      "cols_map": {
+        "0": "idle/walk-frame0",
+        "1": "walk-frame1"
+      }
+    },
+    "unit-hunter.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 2,
+      "rows": 4,
+      "transparent": true,
+      "rows_map": {
+        "0": "down",
+        "1": "up",
+        "2": "left",
+        "3": "right"
+      },
+      "notes": "villager palette variant, green cloth + bow"
+    },
+    "unit-guard.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 2,
+      "rows": 4,
+      "transparent": true,
+      "rows_map": {
+        "0": "down",
+        "1": "up",
+        "2": "left",
+        "3": "right"
+      },
+      "notes": "villager palette variant, grey armor + shield, night defender"
+    },
+    "unit-enemy.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 2,
+      "rows": 4,
+      "transparent": true,
+      "rows_map": {
+        "0": "down",
+        "1": "up",
+        "2": "left",
+        "3": "right"
+      },
+      "notes": "distinct silhouette: wider body, spiked head, glowing eyes, dark red palette"
+    },
+    "unit-deer.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 2,
+      "rows": 4,
+      "transparent": true,
+      "rows_map": {
+        "0": "down",
+        "1": "up",
+        "2": "left",
+        "3": "right"
+      },
+      "notes": "huntable animal"
+    },
+    "unit-boar.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 2,
+      "rows": 4,
+      "transparent": true,
+      "rows_map": {
+        "0": "down",
+        "1": "up",
+        "2": "left",
+        "3": "right"
+      },
+      "notes": "dangerous animal, wounds explorers"
+    },
+    "unit-villager-hurt.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 1,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "hurt"
+      ]
+    },
+    "fx-impact.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 3,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "impact-0",
+        "impact-1",
+        "impact-2"
+      ],
+      "animation": "play once, ~120ms per frame"
+    },
+    "overlay-fog.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 1,
+      "rows": 1,
+      "transparent": true,
+      "notes": "unexplored fog of war tile"
+    },
+    "overlay-highlight-valid.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 1,
+      "rows": 1,
+      "transparent": true
+    },
+    "overlay-highlight-invalid.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 1,
+      "rows": 1,
+      "transparent": true
+    },
+    "ui-icons.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 7,
+      "rows": 1,
+      "frames": [
+        "money",
+        "population",
+        "food",
+        "guards",
+        "wave-alert",
+        "day",
+        "night"
+      ]
+    },
+    "ui-healthbar.png": {
+      "frameW": 16,
+      "frameH": 6,
+      "cols": 3,
+      "rows": 1,
+      "frames": [
+        "full",
+        "mid",
+        "low"
+      ]
+    }
+  },
+  "notes": [
+    "Todos los tiles alinean a grilla de 16px, sin padding, origen arriba-izquierda.",
+    "Escala de presentación sugerida: x3 (48px).",
+    "Set completo del spec original salvo variantes adicionales de ruido más allá de las incluidas."
+  ]
+}
