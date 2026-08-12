@@ -14,6 +14,8 @@ export interface World {
   prop: Uint8Array;
   /** Variante visual del prop o del terreno, para romper la repetición. */
   variant: Uint8Array;
+  /** Tiles ocupados por construcciones: no se puede dibujar ni caminar encima. */
+  blocked: Uint8Array;
   /** Posición del tile superior-izquierdo de la cabaña (footprint 3x3). */
   cabin: { x: number; y: number };
 }
@@ -39,6 +41,7 @@ export function generateWorld(seed: string): World {
   const biome = new Uint8Array(MAP_W * MAP_H);
   const prop = new Uint8Array(MAP_W * MAP_H);
   const variant = new Uint8Array(MAP_W * MAP_H);
+  const blocked = new Uint8Array(MAP_W * MAP_H);
 
   for (let y = 0; y < MAP_H; y++) {
     for (let x = 0; x < MAP_W; x++) {
@@ -81,8 +84,17 @@ export function generateWorld(seed: string): World {
       if (inBounds(x, y)) prop[idx(x, y)] = PROP.none;
     }
   }
+  // Solo el 3x3 de la cabaña queda ocupado; el margen limpio de alrededor es
+  // terreno libre donde el jugador puede dibujar su primera área.
+  for (let dy = 0; dy < 3; dy++) {
+    for (let dx = 0; dx < 3; dx++) {
+      const x = cabin.x + dx;
+      const y = cabin.y + dy;
+      if (inBounds(x, y)) blocked[idx(x, y)] = 1;
+    }
+  }
 
-  return { seed, width: MAP_W, height: MAP_H, biome, prop, variant, cabin };
+  return { seed, width: MAP_W, height: MAP_H, biome, prop, variant, blocked, cabin };
 }
 
 export function biomeName(b: number): Biome {

@@ -1,0 +1,296 @@
+/**
+ * Enemigos y oleadas.
+ *
+ * Aparecen de noche en el borde de lo explorado y van derecho a la aldea. Si un
+ * guardia se les cruza, lo pelean; si no, siguen hasta la cabaña y se llevan
+ * comida. Al amanecer los que queden se retiran: la noche es la ventana de
+ * peligro y de día el mapa vuelve a estar tranquilo.
+ *
+ * El blanco se recalcula cada tanto y no en cada frame, porque cada recálculo
+ * es un A* y los enemigos van en grupo.
+ */
+
+import Phaser from 'phaser';
+import { COMBAT, TILE, WAVES, type Difficulty } from '../config';
+import { findPath, type PathQuery } from '../world/pathfinding';
+import { tileX, tileY } from '../world/areas';
+import { idx } from '../world/worldgen';
+import { HealthBar, pixelDistance, tilesToPixels, type Target } from './combat';
+
+/** Filas del spritesheet de unidades. */
+const FACE = { down: 0, up: 1, left: 2, right: 3 } as const;
+
+export interface EnemyContext {
+  pathQuery: PathQuery;
+  /** El aldeano con el que se cruza de cerca, o null. */
+  nearestVillager: (x: number, y: number, withinPixels: number) => Target | null;
+  /** La cabaña: es a lo que vienen. */
+  cabin: () => Target;
+  /** Próximo tile para acercarse a la cabaña, o -1 si no hay camino. */
+  stepHome: (tile: number) => number;
+  /** A cuántos pasos de la cabaña quedó un tile. */
+  stepsHome: (tile: number) => number;
+  showImpact: (x: number, y: number) => void;
+}
+
+class Enemy implements Target {
+  private readonly sprite: Phaser.GameObjects.Sprite;
+  private readonly bar: HealthBar;
+
+  private hp = COMBAT.enemyHp;
+  private path: number[] = [];
+  private pathStep = 0;
+  private repathIn = 0;
+  private attackIn = 0;
+  private facing: number = FACE.down;
+  private stepTimer = 0;
+  private stepFrame = 0;
+  private victim: Target | null = null;
+  private retired = false;
+
+  constructor(scene: Phaser.Scene, tile: number) {
+    const x = (tileX(tile) + 0.5) * TILE;
+    const y = (tileY(tile) + 0.5) * TILE;
+    this.sprite = scene.add.sprite(x, y, 'unit-enemy', 0).setDepth(6);
+    this.bar = new HealthBar(scene, 7);
+  }
+
+  get worldX(): number {
+    return this.sprite.x;
+  }
+
+  get worldY(): number {
+    return this.sprite.y;
+  }
+
+  get gone(): boolean {
+    return this.retired || this.hp <= 0;
+  }
+
+  get tile(): number {
+    return idx(Math.floor(this.sprite.x / TILE), Math.floor(this.sprite.y / TILE));
+  }
+
+  hurt(amount: number): void {
+    this.hp -= amount;
+  }
+
+  destroy(): void {
+    this.retired = true;
+    this.sprite.destroy();
+    this.bar.destroy();
+  }
+
+  update(delta: number, context: EnemyContext): void {
+    this.attackIn -= delta;
+    this.repathIn -= delta;
+
+    if (this.repathIn <= 0) {
+      this.repathIn = COMBAT.repathSeconds;
+      this.chooseTarget(context);
+    }
+
+    const hunting = this.victim !== null && !this.victim.gone;
+
+    if (hunting) {
+      const reach = tilesToPixels(COMBAT.reachTiles);
+      const gap = pixelDistance(this.worldX, this.worldY, this.victim!.worldX, this.victim!.worldY);
+      if (gap <= reach) this.strike(this.victim!, context);
+      else this.followPath(delta);
+    } else {
+      this.marchHome(delta, context);
+    }
+
+    this.bar.update(this.worldX, this.worldY, this.hp / COMBAT.enemyHp);
+  }
+
+  /**
+   * Elige a quién ir.
+   *
+   * Vienen a voltear la cabaña; solo se desvían si se cruzan a un aldeano de
+   * cerca, y a ese lo persiguen con A*, que a esa distancia es barato. El viaje
+   * hasta la aldea, en cambio, sale por el campo de distancias: son 60 tiles o
+   * más y un A* para eso es carísimo.
+   */
+  private chooseTarget(context: EnemyContext): void {
+    const villager = context.nearestVillager(
+      this.worldX,
+      this.worldY,
+      tilesToPixels(COMBAT.encounterTiles),
+    );
+
+    this.victim = villager;
+    if (!villager) return;
+
+    const goal = idx(Math.floor(villager.worldX / TILE), Math.floor(villager.worldY / TILE));
+    const path = findPath(this.tile, goal, context.pathQuery);
+    if (path) {
+      this.path = path;
+      this.pathStep = 0;
+    }
+  }
+
+  private strike(victim: Target, context: EnemyContext): void {
+    if (this.attackIn > 0) return;
+    this.attackIn = COMBAT.attackSeconds;
+    victim.hurt(COMBAT.enemyDamage);
+    context.showImpact(victim.worldX, victim.worldY);
+  }
+
+  /** Persigue a su blanco por el camino que le calculó el A*. */
+  private followPath(delta: number): void {
+    if (this.pathStep >= this.path.length) return;
+
+    const target = this.path[this.pathStep];
+    if (this.stepTowards(delta, target)) this.pathStep++;
+  }
+
+  /**
+   * Va hacia la aldea siguiendo el campo de distancias, tile a tile, y al
+   * llegar se pone a golpear la cabaña hasta voltearla.
+   */
+  private marchHome(delta: number, context: EnemyContext): void {
+    const cabin = context.cabin();
+    const gap = pixelDistance(this.worldX, this.worldY, cabin.worldX, cabin.worldY);
+    // La cabaña ocupa 3x3, así que el alcance se mide desde su centro.
+    if (gap <= tilesToPixels(COMBAT.reachTiles + 1.5)) {
+      this.strike(cabin, context);
+      return;
+    }
+
+    const next = context.stepHome(this.tile);
+    if (next < 0) return;
+    this.stepTowards(delta, next);
+  }
+
+  /** Avanza hacia el centro de un tile. Devuelve true si lo alcanzó. */
+  private stepTowards(delta: number, target: number): boolean {
+    const tx = (tileX(target) + 0.5) * TILE;
+    const ty = (tileY(target) + 0.5) * TILE;
+
+    const dx = tx - this.sprite.x;
+    const dy = ty - this.sprite.y;
+    const gap = Math.hypot(dx, dy);
+    const move = COMBAT.enemySpeed * TILE * delta;
+
+    if (gap <= move) {
+      this.sprite.setPosition(tx, ty);
+      return true;
+    }
+
+    this.sprite.x += (dx / gap) * move;
+    this.sprite.y += (dy / gap) * move;
+    this.face(dx, dy);
+    this.animateStep(delta);
+    return false;
+  }
+
+  private face(dx: number, dy: number): void {
+    if (Math.abs(dx) > Math.abs(dy)) this.facing = dx > 0 ? FACE.right : FACE.left;
+    else this.facing = dy > 0 ? FACE.down : FACE.up;
+  }
+
+  private animateStep(delta: number): void {
+    this.stepTimer += delta * 1000;
+    if (this.stepTimer >= 180) {
+      this.stepTimer = 0;
+      this.stepFrame = this.stepFrame === 0 ? 1 : 0;
+    }
+    this.sprite.setFrame(this.facing * 2 + this.stepFrame);
+  }
+}
+
+export class EnemyManager {
+  private readonly scene: Phaser.Scene;
+  private readonly enemies: Enemy[] = [];
+  private lastWaveNight = 0;
+
+  constructor(scene: Phaser.Scene) {
+    this.scene = scene;
+  }
+
+  get count(): number {
+    return this.enemies.length;
+  }
+
+  get lastWave(): number {
+    return this.lastWaveNight;
+  }
+
+  /** ¿Esta noche hay oleada? */
+  static hasWave(night: number): boolean {
+    if (night < WAVES.firstWaveNight) return false;
+    return (night - WAVES.firstWaveNight) % WAVES.everyNights === 0;
+  }
+
+  /** Cuántos enemigos trae la oleada de esa noche. */
+  static waveSize(night: number, difficulty: Difficulty): number {
+    const index = Math.floor((night - WAVES.firstWaveNight) / WAVES.everyNights);
+    const raw = WAVES.baseSize + index * WAVES.growthPerWave;
+    return Math.max(1, Math.round(raw * WAVES.scale[difficulty]));
+  }
+
+  /** Cuántas noches faltan para la próxima oleada. */
+  static nightsUntilWave(night: number): number {
+    if (night < WAVES.firstWaveNight) return WAVES.firstWaveNight - night;
+    const since = (night - WAVES.firstWaveNight) % WAVES.everyNights;
+    return since === 0 ? 0 : WAVES.everyNights - since;
+  }
+
+  /**
+   * Larga la oleada de la noche, si toca.
+   *
+   * `spawnPoint` la pone la escena, que es la que sabe qué terreno hay; devuelve
+   * null si no encontró dónde, y en ese caso el enemigo simplemente no aparece.
+   */
+  startNight(night: number, difficulty: Difficulty, spawnPoint: () => number | null): number {
+    if (!EnemyManager.hasWave(night)) return 0;
+
+    const size = EnemyManager.waveSize(night, difficulty);
+    let spawned = 0;
+    for (let i = 0; i < size; i++) {
+      const tile = spawnPoint();
+      if (tile === null) continue;
+      this.enemies.push(new Enemy(this.scene, tile));
+      spawned++;
+    }
+
+    if (spawned > 0) this.lastWaveNight = night;
+    return spawned;
+  }
+
+  /** Al amanecer los que sobrevivieron se retiran. */
+  clear(): void {
+    for (const enemy of this.enemies) enemy.destroy();
+    this.enemies.length = 0;
+  }
+
+  /** El enemigo más cercano a un punto, para que los guardias sepan a quién ir. */
+  nearest(x: number, y: number, withinPixels: number): Target | null {
+    let best: Enemy | null = null;
+    let bestGap = withinPixels;
+
+    for (const enemy of this.enemies) {
+      if (enemy.gone) continue;
+      const gap = pixelDistance(x, y, enemy.worldX, enemy.worldY);
+      if (gap > bestGap) continue;
+      bestGap = gap;
+      best = enemy;
+    }
+    return best;
+  }
+
+  update(deltaSeconds: number, context: EnemyContext): void {
+    for (const enemy of this.enemies) {
+      if (!enemy.gone) enemy.update(deltaSeconds, context);
+    }
+
+    // Los caídos y los que ya entraron se sacan recién acá, para no modificar
+    // la lista mientras se la recorre.
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      if (!this.enemies[i].gone) continue;
+      this.enemies[i].destroy();
+      this.enemies.splice(i, 1);
+    }
+  }
+}
