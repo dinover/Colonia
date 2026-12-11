@@ -13,7 +13,17 @@ import type { Phase } from '../sim/colony';
 /** Cuánto queda en pantalla un mensaje de `flash`, en milisegundos. */
 const FLASH_MS = 2600;
 
+/** Tamaño de la barra de vida de la cabaña, en píxeles de pantalla. */
+const CABIN_BAR = { width: 220, height: 14 };
+
 export class UiScene extends Phaser.Scene {
+  private cabinBar!: Phaser.GameObjects.Graphics;
+  private cabinLabel!: Phaser.GameObjects.Text;
+  private lastCabin = 1;
+  private banner!: Phaser.GameObjects.Container;
+  private bannerTitle!: Phaser.GameObjects.Text;
+  private bannerSubtitle!: Phaser.GameObjects.Text;
+  private bannerTween?: Phaser.Tweens.TweenChain;
   private seedText!: Phaser.GameObjects.Text;
   private statsText!: Phaser.GameObjects.Text;
   private areasText!: Phaser.GameObjects.Text;
@@ -60,7 +70,16 @@ export class UiScene extends Phaser.Scene {
 
     this.buildBuyButton(style);
 
-    this.scale.on('resize', () => this.layout());
+    this.cabinBar = this.add.graphics();
+    this.cabinLabel = this.add
+      .text(0, 0, '', { fontFamily: 'monospace', fontSize: '11px', color: '#f4ecd8' })
+      .setOrigin(0.5, 0.5)
+      .setShadow(1, 1, '#000000', 0, false, true);
+    this.lastCabin = 1;
+    this.buildBanner();
+
+    this.scale.on('resize', this.layout, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.scale.off('resize', this.layout, this));
     this.layout();
 
     this.setStats({ money: STARTING_MONEY, population: STARTING_VILLAGERS, food: 0, day: 1 });
@@ -105,9 +124,37 @@ export class UiScene extends Phaser.Scene {
     return button;
   }
 
+  private buildBanner(): void {
+    this.bannerTitle = this.add
+      .text(0, 0, '', {
+        fontFamily: 'monospace',
+        fontSize: '44px',
+        fontStyle: 'bold',
+        color: '#f4e07a',
+        stroke: '#1a1210',
+        strokeThickness: 8,
+      })
+      .setOrigin(0.5, 1)
+      .setShadow(0, 4, '#000000', 6, true, true);
+    this.bannerSubtitle = this.add
+      .text(0, 8, '', {
+        fontFamily: 'monospace',
+        fontSize: '18px',
+        color: '#f4ecd8',
+        stroke: '#1a1210',
+        strokeThickness: 5,
+      })
+      .setOrigin(0.5, 0);
+    this.banner = this.add
+      .container(0, 0, [this.bannerTitle, this.bannerSubtitle])
+      .setVisible(false)
+      .setDepth(20);
+  }
+
   /** Ancla lo que depende del tamaño de la ventana. */
   private layout(): void {
     const { width, height } = this.scale;
+    this.setCabin(this.lastCabin);
     this.hintText.setPosition(10, height - 10);
     this.flashText.setPosition(width / 2, height - 76);
     this.phaseText.setPosition(width - 10, 10);
@@ -129,25 +176,95 @@ export class UiScene extends Phaser.Scene {
     this.guardButton.setText(`guardias de noche  ${guards}/${population}`);
   }
 
-  /** Estado de la amenaza: enemigos, heridos, salud de la cabaña y próxima oleada. */
+  /**
+   * Estado de la amenaza: enemigos, heridos y próxima oleada.
+   *
+   * `nextWave` es el número de la oleada que viene (1 la primera) y
+   * `totalWaves` cuántas hay que aguantar: saber cuánto falta es lo que le da
+   * forma a la partida.
+   */
   setThreat(threat: {
     enemies: number;
     wounded: number;
     nightsToWave: number;
-    cabinHealth: number;
+    nextWave: number;
+    totalWaves: number;
   }): void {
     const partes: string[] = [];
     if (threat.enemies > 0) partes.push(`enemigos ${threat.enemies}`);
     if (threat.wounded > 0) partes.push(`heridos ${threat.wounded}`);
-    if (threat.cabinHealth < 1) partes.push(`cabaña ${Math.ceil(threat.cabinHealth * 100)}%`);
+
+    const last = threat.nextWave === threat.totalWaves;
+    const which = last ? 'la última oleada' : `oleada ${threat.nextWave}/${threat.totalWaves}`;
     partes.push(
-      threat.nightsToWave === 0 ? 'oleada esta noche' : `oleada en ${threat.nightsToWave} noches`,
+      threat.nightsToWave === 0
+        ? `${which} esta noche`
+        : `${which} en ${threat.nightsToWave} ${threat.nightsToWave === 1 ? 'noche' : 'noches'}`,
     );
 
     this.threatText.setText(partes.join('   '));
-    this.threatText.setColor(
-      threat.cabinHealth < 1 || threat.enemies > 0 ? '#b5453a' : '#cbbfa8',
-    );
+    this.threatText.setColor(threat.enemies > 0 || threat.nightsToWave === 0 ? '#e0705f' : '#cbbfa8');
+  }
+
+  /**
+   * Vida de la cabaña, siempre a la vista arriba al centro.
+   *
+   * Antes aparecía como un porcentaje recién después del primer golpe, y para
+   * cuando el jugador lo veía ya era tarde. Si la cabaña cae se pierde todo:
+   * tiene que estar a la vista desde el principio.
+   */
+  setCabin(ratio: number): void {
+    const clamped = Phaser.Math.Clamp(ratio, 0, 1);
+    const { width } = this.scale;
+    const x = Math.round(width / 2 - CABIN_BAR.width / 2);
+    const y = 14;
+    const color = clamped > 0.6 ? 0x6fae5a : clamped > 0.3 ? 0xd9a83c : 0xc0443a;
+
+    this.cabinBar.clear();
+    this.cabinBar.fillStyle(0x2b2320, 1);
+    this.cabinBar.fillRect(x - 3, y - 3, CABIN_BAR.width + 6, CABIN_BAR.height + 6);
+    this.cabinBar.fillStyle(0x4a3c34, 1);
+    this.cabinBar.fillRect(x, y, CABIN_BAR.width, CABIN_BAR.height);
+    this.cabinBar.fillStyle(color, 1);
+    this.cabinBar.fillRect(x, y, Math.round(CABIN_BAR.width * clamped), CABIN_BAR.height);
+    // Brillo de arriba: sin esto la barra se ve como un rectángulo de Paint.
+    this.cabinBar.fillStyle(0xffffff, 0.18);
+    this.cabinBar.fillRect(x, y, Math.round(CABIN_BAR.width * clamped), 3);
+
+    this.cabinLabel.setPosition(width / 2, y + CABIN_BAR.height / 2);
+    this.cabinLabel.setText(`cabaña ${Math.ceil(clamped * 100)}%`);
+
+    // Un golpe se nota: la barra parpadea si bajó desde la última vez.
+    if (clamped < this.lastCabin) {
+      this.tweens.add({ targets: this.cabinBar, alpha: { from: 0.35, to: 1 }, duration: 180 });
+    }
+    this.lastCabin = clamped;
+  }
+
+  /**
+   * Cartel grande en el medio de la pantalla: cae la noche de una oleada, llega
+   * el jefe, amanece. Entra, se queda un momento y se va solo.
+   */
+  announce(title: string, subtitle: string, color = '#f4e07a'): void {
+    const { width, height } = this.scale;
+    this.bannerTween?.stop();
+    this.banner
+      .setPosition(width / 2, height * 0.3)
+      .setVisible(true)
+      .setAlpha(0)
+      .setScale(1.25);
+    this.bannerTitle.setText(title).setColor(color);
+    this.bannerSubtitle.setText(subtitle);
+
+    this.bannerTween = this.tweens.chain({
+      targets: this.banner,
+      tweens: [
+        { alpha: 1, scale: 1, duration: 450, ease: 'Back.easeOut' },
+        { alpha: 1, duration: 2200 },
+        { alpha: 0, y: height * 0.3 - 20, duration: 600, ease: 'Quad.easeIn' },
+      ],
+      onComplete: () => this.banner.setVisible(false),
+    });
   }
 
   /** Refleja qué hace el botón izquierdo: crear áreas, borrarlas o poner torretas. */

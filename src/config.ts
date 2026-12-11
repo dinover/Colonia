@@ -98,16 +98,29 @@ export const VILLAGER = {
   patrolRange: 10,
 };
 
-/** Comida. TUNE */
+/**
+ * Comida. TUNE
+ *
+ * Con los valores viejos (come 2, la cosecha da 12) un solo tile alimentaba a
+ * quince aldeanos y para el día 13 había 23.000 de comida guardada. Ahora un
+ * tile rinde unas 3 por día y un aldeano atiende unos 6: cada granjero se
+ * banca a sí mismo y a un par más, que es lo que deja mandar a la mitad de
+ * guardia. Medido con un bot que juega acelerado (ver CLAUDE.md).
+ */
 export const FOOD = {
   /** Lo que come cada aldeano al terminar el día. */
-  perVillagerPerDay: 2,
+  perVillagerPerDay: 8,
 };
 
-/** Lo que deja cosechar un tile de trigo maduro: se come y se vende. TUNE */
+/**
+ * Lo que deja cosechar un tile de trigo maduro: se come y se vende. TUNE
+ *
+ * La plata es la que limita las torretas: con esto alcanza para una cada uno
+ * o dos días con una aldea mediana, no diez de un saque.
+ */
 export const HARVEST = {
-  food: 12,
-  money: 5,
+  food: 3,
+  money: 2,
 };
 
 /** Etapas del tile de cultivo, en el orden en que avanzan. */
@@ -130,7 +143,7 @@ export const GROWTH = {
   nearHill: 0.7,
   hillRange: 3,
   /** Segundos que tarda el trigo en pasar de una etapa a la siguiente. TUNE */
-  stageSeconds: 20,
+  stageSeconds: 30,
 };
 
 /** Puente: costo base + costo por tile de ancho de río cruzado. TUNE */
@@ -148,8 +161,6 @@ export const TURRET = {
   fireSeconds: 1.5,
   /** Lado del footprint, en tiles. Ver building-turret en el manifest. */
   footprint: 2,
-  /** A qué distancia en tiles del puesto se considera que hay alguien operando. */
-  operatorReachTiles: 1.5,
 };
 
 /** Combate: el aldeano pega 1.5x lo que pega el enemigo. TUNE */
@@ -197,9 +208,16 @@ export const STARTING_FOOD: Record<Difficulty, number> = {
   dificil: 100,
 };
 
-/** Oleadas. La primera tarda ~20 noches para dar aire a la fase de crecimiento. TUNE */
+/**
+ * Oleadas. TUNE
+ *
+ * La primera llega en la noche 10, unos 25 minutos de juego: alcanza para
+ * armar el campo y un par de torretas. Con la noche 20 de antes, la primera
+ * hora no pasaba nada. La última (la 7ª) cae en la noche 28: una partida
+ * entera dura alrededor de 70 minutos.
+ */
 export const WAVES = {
-  firstWaveNight: 20,
+  firstWaveNight: 10,
   /** Multiplicador de frecuencia/tamaño por dificultad. */
   scale: { facil: 0.7, normal: 1, dificil: 1.4 } as Record<Difficulty, number>,
   /** Cada cuántas noches vuelve a haber oleada, después de la primera. */
@@ -208,10 +226,39 @@ export const WAVES = {
   baseSize: 2,
   /** Cuántos se suman por cada oleada que pasa. */
   growthPerWave: 1,
+  /**
+   * Qué oleada es la última. Sobrevivirla, con la cabaña en pie hasta el
+   * amanecer, es ganar la partida. Se cuenta en oleadas y no en noches para que
+   * tocar `firstWaveNight` o `everyNights` no deje la victoria en una noche sin
+   * oleada.
+   */
+  finalWave: 7,
+  /** La última oleada trae este múltiplo de enemigos, además del jefe. */
+  finalWaveScale: 1.3,
 };
 
-/** Duración en segundos reales de cada fase del ciclo día/noche. TUNE */
-export const DAY_CYCLE = { daySeconds: 120, nightSeconds: 60 };
+/**
+ * El jefe de la última oleada. Es un enemigo más, con multiplicadores sobre los
+ * números de `COMBAT`: no busca pelea distinta, solo aguanta y pega más. TUNE
+ *
+ * Con 8x de vida y 2.5x de daño volteaba solo la cabaña en veinte segundos si
+ * llegaba: la última noche dependía de la suerte de por dónde aparecía.
+ */
+export const BOSS = {
+  hpMultiplier: 6,
+  damageMultiplier: 1.5,
+  speedMultiplier: 0.7,
+  /** Escala del sprite: tiene que leerse de lejos que ese no es uno más. */
+  scale: 1.7,
+};
+
+/**
+ * Duración en segundos reales de cada fase del ciclo día/noche. TUNE
+ *
+ * La noche no se acorta: los enemigos aparecen a unos 50 tiles y necesitan
+ * cerca de medio minuto para llegar a la aldea.
+ */
+export const DAY_CYCLE = { daySeconds: 90, nightSeconds: 60 };
 
 export const STARTING_VILLAGERS = 2;
 export const STARTING_MONEY = 50;

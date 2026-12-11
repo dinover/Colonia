@@ -53,5 +53,24 @@ export class HealthBar {
   }
 }
 
+/** Cuánto dura el destello blanco de un golpe, en milisegundos. */
+const HIT_FLASH_MS = 70;
+
+/**
+ * Destello blanco de un par de frames sobre quien recibe un golpe.
+ *
+ * Es lo que hace que un golpe se sienta, aunque el sprite no tenga animación
+ * de daño. `tint` es el tinte de base al que vuelve, para el jefe.
+ */
+export function flashHit(sprite: Phaser.GameObjects.Sprite, tint?: number): void {
+  if (!sprite.active) return;
+  sprite.setTintFill(0xffffff);
+  sprite.scene.time.delayedCall(HIT_FLASH_MS, () => {
+    if (!sprite.active) return;
+    if (tint === undefined) sprite.clearTint();
+    else sprite.setTint(tint);
+  });
+}
+
 /** Clave de la animación de impacto que crea GameScene. */
 export const IMPACT_ANIM = 'impacto';

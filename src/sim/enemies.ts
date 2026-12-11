@@ -11,11 +11,11 @@
  */
 
 import Phaser from 'phaser';
-import { COMBAT, TILE, WAVES, type Difficulty } from '../config';
+import { BOSS, COMBAT, TILE, WAVES, type Difficulty } from '../config';
 import { findPath, type PathQuery } from '../world/pathfinding';
 import { tileX, tileY } from '../world/areas';
 import { idx } from '../world/worldgen';
-import { HealthBar, pixelDistance, tilesToPixels, type Target } from './combat';
+import { flashHit, HealthBar, pixelDistance, tilesToPixels, type Target } from './combat';
 
 /** Filas del spritesheet de unidades. */
 const FACE = { down: 0, up: 1, left: 2, right: 3 } as const;
@@ -31,13 +31,19 @@ export interface EnemyContext {
   /** A cuántos pasos de la cabaña quedó un tile. */
   stepsHome: (tile: number) => number;
   showImpact: (x: number, y: number) => void;
+  /** Golpe a la cabaña: la escena decide cuánto se sacude la cámara. */
+  onCabinHit: (boss: boolean) => void;
 }
 
 class Enemy implements Target {
   private readonly sprite: Phaser.GameObjects.Sprite;
   private readonly bar: HealthBar;
+  /** Dos puntitos rojos por encima de la niebla: se los ve venir antes de verlos. */
+  private readonly eyes: Phaser.GameObjects.Image;
+  readonly boss: boolean;
+  private readonly maxHp: number;
 
-  private hp = COMBAT.enemyHp;
+  private hp: number;
   private path: number[] = [];
   private pathStep = 0;
   private repathIn = 0;
@@ -48,11 +54,23 @@ class Enemy implements Target {
   private victim: Target | null = null;
   private retired = false;
 
-  constructor(scene: Phaser.Scene, tile: number) {
+  constructor(scene: Phaser.Scene, tile: number, boss = false) {
     const x = (tileX(tile) + 0.5) * TILE;
     const y = (tileY(tile) + 0.5) * TILE;
+    this.boss = boss;
+    this.maxHp = COMBAT.enemyHp * (boss ? BOSS.hpMultiplier : 1);
+    this.hp = this.maxHp;
+
     this.sprite = scene.add.sprite(x, y, 'unit-enemy', 0).setDepth(6);
+    if (boss) this.sprite.setScale(BOSS.scale).setTint(0xc8506a);
     this.bar = new HealthBar(scene, 7);
+    // Por encima de la niebla y del oscurecido: es lo único que se ve de ellos
+    // mientras vienen por la parte sin explorar.
+    this.eyes = scene.add
+      .image(x, y, 'ojos')
+      .setDepth(11.6)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setScale(boss ? BOSS.scale : 1);
   }
 
   get worldX(): number {
@@ -72,12 +90,20 @@ class Enemy implements Target {
   }
 
   hurt(amount: number): void {
+    if (this.hp <= 0) return;
     this.hp -= amount;
+    flashHit(this.sprite, this.boss ? 0xc8506a : undefined);
+  }
+
+  /** ¿Cayó peleando? Los que se retiran al amanecer no cuentan como abatidos. */
+  get killed(): boolean {
+    return this.hp <= 0;
   }
 
   destroy(): void {
     this.retired = true;
     this.sprite.destroy();
+    this.eyes.destroy();
     this.bar.destroy();
   }
 
@@ -101,7 +127,17 @@ class Enemy implements Target {
       this.marchHome(delta, context);
     }
 
-    this.bar.update(this.worldX, this.worldY, this.hp / COMBAT.enemyHp);
+    this.bar.update(this.worldX, this.worldY, this.hp / this.maxHp);
+    this.updateEyes();
+  }
+
+  /** Los ojos siguen a la cabeza según para dónde mira, y parpadean cada tanto. */
+  private updateEyes(): void {
+    const scale = this.boss ? BOSS.scale : 1;
+    const blink = Math.random() < 0.01;
+    this.eyes
+      .setPosition(this.sprite.x, this.sprite.y - 3 * scale)
+      .setVisible(this.facing !== FACE.up && !blink);
   }
 
   /**
@@ -133,8 +169,9 @@ class Enemy implements Target {
   private strike(victim: Target, context: EnemyContext): void {
     if (this.attackIn > 0) return;
     this.attackIn = COMBAT.attackSeconds;
-    victim.hurt(COMBAT.enemyDamage);
+    victim.hurt(COMBAT.enemyDamage * (this.boss ? BOSS.damageMultiplier : 1));
     context.showImpact(victim.worldX, victim.worldY);
+    if (victim === context.cabin()) context.onCabinHit(this.boss);
   }
 
   /** Persigue a su blanco por el camino que le calculó el A*. */
@@ -171,7 +208,7 @@ class Enemy implements Target {
     const dx = tx - this.sprite.x;
     const dy = ty - this.sprite.y;
     const gap = Math.hypot(dx, dy);
-    const move = COMBAT.enemySpeed * TILE * delta;
+    const move = COMBAT.enemySpeed * (this.boss ? BOSS.speedMultiplier : 1) * TILE * delta;
 
     if (gap <= move) {
       this.sprite.setPosition(tx, ty);
@@ -217,16 +254,32 @@ export class EnemyManager {
     return this.lastWaveNight;
   }
 
-  /** ¿Esta noche hay oleada? */
+  /** ¿Esta noche hay oleada? Después de la última ya no viene nadie más. */
   static hasWave(night: number): boolean {
-    if (night < WAVES.firstWaveNight) return false;
+    if (night < WAVES.firstWaveNight || night > EnemyManager.finalNight) return false;
     return (night - WAVES.firstWaveNight) % WAVES.everyNights === 0;
   }
 
-  /** Cuántos enemigos trae la oleada de esa noche. */
+  /** Número de oleada (1 la primera) de esa noche, o 0 si no hay. */
+  static waveNumber(night: number): number {
+    if (!EnemyManager.hasWave(night)) return 0;
+    return (night - WAVES.firstWaveNight) / WAVES.everyNights + 1;
+  }
+
+  /** La noche de la última oleada: pasarla con la cabaña en pie es ganar. */
+  static get finalNight(): number {
+    return WAVES.firstWaveNight + (WAVES.finalWave - 1) * WAVES.everyNights;
+  }
+
+  static isFinalNight(night: number): boolean {
+    return night === EnemyManager.finalNight;
+  }
+
+  /** Cuántos enemigos trae la oleada de esa noche, sin contar al jefe. */
   static waveSize(night: number, difficulty: Difficulty): number {
     const index = Math.floor((night - WAVES.firstWaveNight) / WAVES.everyNights);
-    const raw = WAVES.baseSize + index * WAVES.growthPerWave;
+    let raw = WAVES.baseSize + index * WAVES.growthPerWave;
+    if (EnemyManager.isFinalNight(night)) raw *= WAVES.finalWaveScale;
     return Math.max(1, Math.round(raw * WAVES.scale[difficulty]));
   }
 
@@ -247,11 +300,13 @@ export class EnemyManager {
     if (!EnemyManager.hasWave(night)) return 0;
 
     const size = EnemyManager.waveSize(night, difficulty);
+    const boss = EnemyManager.isFinalNight(night);
     let spawned = 0;
-    for (let i = 0; i < size; i++) {
+    for (let i = 0; i < size + (boss ? 1 : 0); i++) {
       const tile = spawnPoint();
       if (tile === null) continue;
-      this.enemies.push(new Enemy(this.scene, tile));
+      // El jefe es el último en salir: llega detrás de su tropa.
+      this.enemies.push(new Enemy(this.scene, tile, boss && i === size));
       spawned++;
     }
 
@@ -263,6 +318,15 @@ export class EnemyManager {
   clear(): void {
     for (const enemy of this.enemies) enemy.destroy();
     this.enemies.length = 0;
+  }
+
+  /** Posición media de los que siguen en pie: adónde mirar cuando llega la oleada. */
+  centroid(): { x: number; y: number } | null {
+    const alive = this.enemies.filter((enemy) => !enemy.gone);
+    if (alive.length === 0) return null;
+    const x = alive.reduce((sum, enemy) => sum + enemy.worldX, 0) / alive.length;
+    const y = alive.reduce((sum, enemy) => sum + enemy.worldY, 0) / alive.length;
+    return { x, y };
   }
 
   /** El enemigo más cercano a un punto, para que los guardias sepan a quién ir. */
@@ -280,7 +344,15 @@ export class EnemyManager {
     return best;
   }
 
-  update(deltaSeconds: number, context: EnemyContext): void {
+  /**
+   * `onKilled` avisa de cada caído en combate, con su posición, para el humo y
+   * para la cuenta del final. Los que se retiran al amanecer no pasan por acá.
+   */
+  update(
+    deltaSeconds: number,
+    context: EnemyContext,
+    onKilled: (x: number, y: number, boss: boolean) => void,
+  ): void {
     for (const enemy of this.enemies) {
       if (!enemy.gone) enemy.update(deltaSeconds, context);
     }
@@ -288,8 +360,10 @@ export class EnemyManager {
     // Los caídos y los que ya entraron se sacan recién acá, para no modificar
     // la lista mientras se la recorre.
     for (let i = this.enemies.length - 1; i >= 0; i--) {
-      if (!this.enemies[i].gone) continue;
-      this.enemies[i].destroy();
+      const enemy = this.enemies[i];
+      if (!enemy.gone) continue;
+      if (enemy.killed) onKilled(enemy.worldX, enemy.worldY, enemy.boss);
+      enemy.destroy();
       this.enemies.splice(i, 1);
     }
   }

@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import type { Difficulty } from '../config';
 
 /** Sheets de 16x16 que se combinan en el tileset. */
 const TILE_SHEETS = [
@@ -50,7 +51,19 @@ export class BootScene extends Phaser.Scene {
     this.load.spritesheet('ui-healthbar', 'ui-healthbar.png', { frameWidth: 16, frameHeight: 6 });
   }
 
+  /**
+   * Con `?seed=` en la URL se va directo a jugar ese mapa, sin pasar por el
+   * título: es lo que usa "jugar otra vez" y lo que conviene para probar.
+   */
   create(): void {
-    this.scene.start('game');
+    const params = new URLSearchParams(location.search);
+    const seed = params.get('seed');
+    if (!seed) {
+      this.scene.start('title');
+      return;
+    }
+    const dif = params.get('dif');
+    const difficulty: Difficulty = dif === 'facil' || dif === 'dificil' ? dif : 'normal';
+    this.scene.start('game', { seed, difficulty });
   }
 }

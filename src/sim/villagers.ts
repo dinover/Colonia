@@ -18,7 +18,7 @@ import { findNearestMatching, findPath, type PathQuery } from '../world/pathfind
 import { idx, PROP, type World } from '../world/worldgen';
 import { tileX, tileY } from '../world/areas';
 import type { CropField } from '../world/crops';
-import { HealthBar, pixelDistance, tilesToPixels, type Target } from './combat';
+import { flashHit, HealthBar, pixelDistance, tilesToPixels, type Target } from './combat';
 import type { Job, JobBoard } from './jobs';
 
 /** Filas del spritesheet de unidades. */
@@ -44,10 +44,8 @@ export interface VillagerContext {
   home: () => number;
   /** Adónde mandar a un guardia a rondar. */
   patrolTarget: () => number | null;
-  /** Puesto de torreta sin cubrir más cercano, o null si están todas atendidas. */
+  /** Puesto de torreta sin reservar más cercano, o null si ya tienen todas a alguien. */
   freeTurretPost: (x: number, y: number) => number | null;
-  /** ¿Este tile es el puesto de una torreta? */
-  isTurretPost: (tile: number) => boolean;
   isRoad: (tile: number) => boolean;
   /** ¿Este tile ya está sin niebla? */
   isRevealed: (tile: number) => boolean;
@@ -101,6 +99,13 @@ class Villager implements Target {
   private sheltered = false;
   /** Metido adentro de una torreta, operándola. */
   private operating = false;
+  /**
+   * Puesto de torreta que reservó, yendo o ya adentro.
+   *
+   * La reserva se toma al elegir el puesto y no al llegar: si no, todos los que
+   * salen juntos al anochecer eligen la misma torreta vacía.
+   */
+  private post: number | null = null;
   /** Último tile pisado, para levantar niebla una vez por tile y no por frame. */
   private lastSeenTile = -1;
 
@@ -155,6 +160,8 @@ class Villager implements Target {
     if (onDuty === this.onDuty) return;
 
     this.onDuty = onDuty;
+    // Terminó el turno (amaneció o lo desanotaron): la torreta queda para otro.
+    if (!onDuty) this.post = null;
     this.sprite.setTexture(onDuty ? SKIN.guard : SKIN.villager);
     this.sprite.setFrame(this.facing * 2);
   }
@@ -181,9 +188,19 @@ class Villager implements Target {
     return this.sheltered || this.wounded || this.operating;
   }
 
+  /** Puesto de torreta reservado, o null. */
+  get turretPost(): number | null {
+    return this.post;
+  }
+
   /** ¿Está adentro de una torreta manejándola? */
   get operatingTurret(): boolean {
     return this.operating;
+  }
+
+  /** ¿Lleva la antorcha prendida? Es lo que abre luz en la oscuridad. */
+  get torchLit(): boolean {
+    return this.onDuty && !this.sheltered && !this.operating && !this.wounded;
   }
 
   get wounded(): boolean {
@@ -198,6 +215,7 @@ class Villager implements Target {
   hurt(amount: number): void {
     if (this.wounded) return;
     this.hp -= amount;
+    flashHit(this.sprite);
   }
 
   /**
@@ -298,11 +316,10 @@ class Villager implements Target {
     if (!this.onDuty) return false;
 
     if (!this.foe || this.foe.gone) {
-      this.foe = context.nearestEnemy(
-        this.worldX,
-        this.worldY,
-        tilesToPixels(COMBAT.guardSightTiles),
-      );
+      // El que va a cubrir una torreta no se desvía a cazar: adentro pega el
+      // triple y de más lejos. Solo se defiende si se le vienen encima.
+      const sight = this.post === null ? COMBAT.guardSightTiles : COMBAT.encounterTiles;
+      this.foe = context.nearestEnemy(this.worldX, this.worldY, tilesToPixels(sight));
     }
     if (!this.foe) return false;
 
@@ -337,6 +354,7 @@ class Villager implements Target {
     this.woundedDays = COMBAT.woundedHealDays;
     this.hp = 0;
     this.foe = null;
+    this.post = null;
     if (this.job) {
       context.jobs.unclaim(this.job);
       this.job = null;
@@ -493,19 +511,24 @@ class Villager implements Target {
    * Qué hace un guardia de noche cuando no tiene a nadie a quien pelear.
    *
    * Primero se cubren las torretas, que sin operador no disparan; recién si
-   * están todas atendidas se sale a rondar. El que ya está parado en un puesto
-   * se queda ahí: si se fuera a patrullar, la torreta se apagaría.
+   * todas tienen a alguien se sale a rondar. El que ya reservó un puesto vuelve
+   * a ese, por ejemplo después de una pelea que lo sacó del camino.
    */
   private takePostOrPatrol(context: VillagerContext): void {
-    if (context.isTurretPost(this.tile)) return;
+    this.post ??= context.freeTurretPost(this.worldX, this.worldY);
 
-    const post = context.freeTurretPost(this.worldX, this.worldY);
-    if (post !== null) {
-      const path = findPath(this.tile, post, context.patrolQuery);
+    if (this.post !== null) {
+      if (this.tile === this.post) {
+        this.enterTurret();
+        return;
+      }
+      const path = findPath(this.tile, this.post, context.patrolQuery);
       if (path) {
         this.startWalking(path, 'turret');
         return;
       }
+      // No se llega (quedó del otro lado del río, por ejemplo): que pruebe otro.
+      this.post = null;
     }
 
     this.goPatrol(context);
@@ -739,18 +762,22 @@ export class VillagerManager {
     for (const villager of this.villagers) villager.advanceHealing();
   }
 
+  /** ¿Algún guardia reservó este puesto, esté yendo o ya adentro? */
+  isPostTaken(post: number): boolean {
+    return this.villagers.some((villager) => villager.turretPost === post);
+  }
+
   /**
    * ¿Hay alguien metido en la torreta de este puesto?
    *
    * Va aparte de `nearestOutside` a propósito: el que opera está adentro y por
-   * eso cuenta como `gone`, así que aquella búsqueda no lo ve. Acá se lo busca
-   * justamente por estar operando.
+   * eso cuenta como `gone`, así que aquella búsqueda no lo ve. Se busca por la
+   * reserva y no por distancia: con dos torretas pegadas, un mismo operador
+   * alcanzaba para prender las dos.
    */
-  hasOperatorAt(x: number, y: number, withinPixels: number): boolean {
+  isOperating(post: number): boolean {
     return this.villagers.some(
-      (villager) =>
-        villager.operatingTurret &&
-        pixelDistance(x, y, villager.worldX, villager.worldY) <= withinPixels,
+      (villager) => villager.operatingTurret && villager.turretPost === post,
     );
   }
 
@@ -783,5 +810,12 @@ export class VillagerManager {
 
   update(deltaSeconds: number, context: VillagerContext): void {
     for (const villager of this.villagers) villager.update(deltaSeconds, context);
+  }
+
+  /** Recorre las antorchas prendidas, para que la noche les abra un charco de luz. */
+  forEachLight(fn: (x: number, y: number) => void): void {
+    for (const villager of this.villagers) {
+      if (villager.torchLit) fn(villager.worldX, villager.worldY);
+    }
   }
 }

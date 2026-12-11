@@ -9,9 +9,13 @@ import {
   TILE,
   TURRET,
   VILLAGER,
+  WAVES,
   ZOOM,
+  type Difficulty,
 } from '../config';
 import { Tileset, TILESET_KEY } from '../render/tileset';
+import { Effects } from '../render/fx';
+import { NightSky, skyAt } from '../render/nightSky';
 import { DIR, roadPiece } from '../render/roads';
 import { generateWorld, idx, inBounds, PROP, type World } from '../world/worldgen';
 import { AreaManager, tileX, tileY, type Area, type AreaCheck } from '../world/areas';
@@ -22,11 +26,11 @@ import { JobBoard } from '../sim/jobs';
 import { VillagerManager, type VillagerContext } from '../sim/villagers';
 import { EnemyManager, type EnemyContext } from '../sim/enemies';
 import { TurretManager, type TurretContext } from '../sim/turrets';
-import { IMPACT_ANIM, type Target } from '../sim/combat';
+import type { Target } from '../sim/combat';
 import { FlowField } from '../world/flowfield';
 import { Colony, type ColonyHooks } from '../sim/colony';
-import { randomSeedString } from '../util/rng';
 import type { UiScene } from './UiScene';
+import type { EndData, RunStats } from './EndScene';
 
 /** Radio en tiles que la cabaña revela al empezar la partida. */
 const INITIAL_REVEAL = 14;
@@ -37,11 +41,17 @@ const DRAG_THRESHOLD = 4;
 /** Opacidad del relleno que marca el interior de un área ya creada. */
 const AREA_TINT_ALPHA = 0.35;
 
-/** Qué tan oscura se pone la pantalla de noche. */
-const NIGHT_ALPHA = 0.45;
-
 /** Cada cuántos segundos se refrescan los textos del HUD. */
 const UI_REFRESH = 0.2;
+
+/** Radio en tiles del charco de luz de cada fuente, de noche. */
+const LIGHT_RADIUS = { torch: 4.5, turret: 6, cabin: 3.5 };
+
+/** Cuánto tarda la cámara en ir a mirar la oleada y cuánto se queda ahí, en ms. */
+const WAVE_LOOK = { panMs: 900, holdMs: 1600 };
+
+/** Pausa entre que se decide la partida y aparece el cartel, para ver qué pasó. */
+const END_DELAY_MS = 1800;
 
 /** Qué hace el botón izquierdo del mouse. */
 export type Mode = 'dibujar' | 'borrar' | 'torreta';
@@ -67,7 +77,23 @@ export class GameScene extends Phaser.Scene {
   private cropLayer!: Phaser.Tilemaps.TilemapLayer;
   private previewLayer!: Phaser.Tilemaps.TilemapLayer;
   private fogLayer!: Phaser.Tilemaps.TilemapLayer;
-  private nightOverlay!: Phaser.GameObjects.Rectangle;
+  private sky!: NightSky;
+  private fx!: Effects;
+  private cabinSprite!: Phaser.GameObjects.Image;
+  private cabinGlow!: Phaser.GameObjects.Image;
+  private seed = '';
+  /** Se decidió la partida, para bien o para mal. Ya no se aceptan órdenes. */
+  private ended = false;
+  private readonly stats: RunStats = {
+    days: 1,
+    wavesSurvived: 0,
+    totalWaves: WAVES.finalWave,
+    enemiesKilled: 0,
+    foodHarvested: 0,
+    population: 0,
+    starved: 0,
+    turrets: 0,
+  };
 
   /** Niebla levantada por tile. Espeja a fogLayer, pero se consulta sin tocar el tilemap. */
   private revealed!: Uint8Array;
@@ -106,8 +132,9 @@ export class GameScene extends Phaser.Scene {
     super('game');
   }
 
-  create(): void {
-    const seed = new URLSearchParams(location.search).get('seed') ?? randomSeedString();
+  create(data: { seed: string; difficulty: Difficulty }): void {
+    const { seed } = data;
+    this.seed = seed;
     this.world = generateWorld(seed);
     this.tileset = new Tileset(this);
     this.revealed = new Uint8Array(MAP_W * MAP_H);
@@ -119,9 +146,10 @@ export class GameScene extends Phaser.Scene {
     this.villagers = new VillagerManager(this);
     this.enemies = new EnemyManager(this);
     this.turrets = new TurretManager(this);
-    this.colony = new Colony();
+    this.colony = new Colony(data.difficulty);
 
-    this.buildTorchTextures();
+    // Antes que nada: arma las texturas de antorcha que usan los aldeanos al nacer.
+    this.fx = new Effects(this);
     this.buildGroundLayer();
     this.buildPropLayer();
     this.buildAreaLayer();
@@ -129,15 +157,10 @@ export class GameScene extends Phaser.Scene {
     this.buildFogLayer();
     this.buildPreviewLayer();
     this.placeCabin();
-    this.buildNightOverlay();
-
-    this.anims.create({
-      key: IMPACT_ANIM,
-      frames: this.anims.generateFrameNumbers('fx-impact', { start: 0, end: 2 }),
-      frameRate: 8,
-    });
+    this.sky = new NightSky(this);
 
     this.setupCamera();
+    this.cameras.main.fadeIn(600, 0, 0, 0);
     this.setupDrawing();
     this.setupSimulation();
     this.animateWater();
@@ -152,19 +175,24 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    // Al perder el mundo se congela; al ganar sigue andando detrás del cartel.
     if (this.defeated) return;
     const seconds = delta / 1000;
 
     this.colony.update(seconds, this.colonyHooks);
     this.villagers.update(seconds, this.villagerContext);
-    this.enemies.update(seconds, this.enemyContext);
+    this.enemies.update(seconds, this.enemyContext, (x, y, boss) => this.onEnemyKilled(x, y, boss));
     this.turrets.update(seconds, this.turretContext);
 
     // El trigo que maduró en este tick genera trabajo de cosecha.
     for (const tile of this.crops.update(seconds)) this.jobs.refresh(tile);
     this.repaintCrops();
 
-    this.updateNight(seconds);
+    this.fx.update(seconds, this.colony.isNight, (fn) => {
+      this.villagers.forEachLight(fn);
+      this.turrets.forEachLight(fn);
+    });
+    this.updateNight();
     this.refreshUi(seconds);
   }
 
@@ -213,41 +241,6 @@ export class GameScene extends Phaser.Scene {
 
     this.groundLayer = this.layerFromData(data);
     this.groundLayer.setDepth(0);
-  }
-
-  /**
-   * Dibuja las dos texturas de la antorcha del guardia.
-   *
-   * Los assets del handoff no traen antorcha, así que se arman en runtime: un
-   * palito con llama que se superpone al sprite, y un degradado radial que se
-   * dibuja por encima del oscurecido de la noche para abrir un charco de luz.
-   */
-  private buildTorchTextures(): void {
-    const torch = this.textures.createCanvas('antorcha', TILE, TILE);
-    if (torch) {
-      const ctx = torch.getContext();
-      ctx.fillStyle = '#6b4423';
-      ctx.fillRect(11, 7, 2, 6);
-      ctx.fillStyle = '#d9a83c';
-      ctx.fillRect(10, 3, 4, 4);
-      ctx.fillStyle = '#f4e07a';
-      ctx.fillRect(11, 4, 2, 2);
-      torch.refresh();
-    }
-
-    const size = 128;
-    const light = this.textures.createCanvas('luz-antorcha', size, size);
-    if (light) {
-      const ctx = light.getContext();
-      const half = size / 2;
-      const gradient = ctx.createRadialGradient(half, half, 0, half, half, half);
-      gradient.addColorStop(0, 'rgba(255, 214, 130, 0.75)');
-      gradient.addColorStop(0.45, 'rgba(240, 165, 70, 0.25)');
-      gradient.addColorStop(1, 'rgba(230, 150, 50, 0)');
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, size, size);
-      light.refresh();
-    }
   }
 
   private buildPropLayer(): void {
@@ -305,19 +298,6 @@ export class GameScene extends Phaser.Scene {
     this.previewLayer.setDepth(12);
   }
 
-  private buildNightOverlay(): void {
-    const { width, height } = this.scale;
-    this.nightOverlay = this.add
-      .rectangle(0, 0, width, height, 0x1b2a4a, 0)
-      .setOrigin(0, 0)
-      .setScrollFactor(0)
-      .setDepth(11);
-
-    this.scale.on('resize', (size: Phaser.Structs.Size) => {
-      this.nightOverlay.setSize(size.width, size.height);
-    });
-  }
-
   /** Descubre permanentemente un círculo de niebla. */
   private revealCircle(cx: number, cy: number, radius: number): void {
     const r2 = radius * radius;
@@ -339,10 +319,19 @@ export class GameScene extends Phaser.Scene {
 
   private placeCabin(): void {
     const { cabin } = this.world;
-    this.add
+    this.cabinSprite = this.add
       .image(cabin.x * TILE, cabin.y * TILE, 'building-cabin')
       .setOrigin(0, 0)
       .setDepth(5);
+    // Arriba a la derecha del techo: más o menos donde iría la chimenea.
+    this.fx.chimney((cabin.x + 2.2) * TILE, (cabin.y + 0.3) * TILE);
+    // Luz de las ventanas: de noche adentro hay gente, y la cabaña es lo que se defiende.
+    this.cabinGlow = this.add
+      .image((cabin.x + 1.5) * TILE, (cabin.y + 1.8) * TILE, 'luz-antorcha')
+      .setDepth(11.5)
+      .setScale(0.9)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setAlpha(0);
   }
 
   // --- Simulación --------------------------------------------------------
@@ -371,11 +360,11 @@ export class GameScene extends Phaser.Scene {
       isNight: () => this.colony.isNight,
       home: () => this.homeTile,
       patrolTarget: () => this.patrolTarget(),
-      freeTurretPost: (x, y) => this.turrets.freePost(x, y, this.turretContext),
-      isTurretPost: (tile) => this.turrets.isPost(tile),
+      freeTurretPost: (x, y) =>
+        this.turrets.freePost(x, y, (post) => this.villagers.isPostTaken(post)),
       isRoad: (tile) => this.road[tile] === 1,
       nearestEnemy: (x, y, within) => this.enemies.nearest(x, y, within),
-      showImpact: (x, y) => this.showImpact(x, y),
+      showImpact: (x, y) => this.fx.impact(x, y),
       onWounded: () => this.ui()?.flash('un guardia cayó herido'),
       isRevealed: (tile) => this.revealed[tile] === 1,
       revealAround: (tile) => {
@@ -386,6 +375,7 @@ export class GameScene extends Phaser.Scene {
       },
       onFood: (amount) => {
         this.colony.food += amount;
+        this.stats.foodHarvested += amount;
       },
       onPropCleared: (tile) => {
         this.propLayer.putTileAt(-1, tileX(tile), tileY(tile), false);
@@ -420,29 +410,24 @@ export class GameScene extends Phaser.Scene {
       cabin: () => this.cabinTarget,
       stepHome: (tile) => this.enemyFlow.next(tile),
       stepsHome: (tile) => this.enemyFlow.stepsFrom(tile),
-      showImpact: (x, y) => this.showImpact(x, y),
+      showImpact: (x, y) => this.fx.impact(x, y),
+      onCabinHit: (boss) => this.fx.shake(boss ? 'fuerte' : 'leve'),
     };
 
     this.turretContext = {
       nearestEnemy: (x, y, within) => this.enemies.nearest(x, y, within),
-      hasOperator: (x, y) =>
-        this.villagers.hasOperatorAt(x, y, TURRET.operatorReachTiles * TILE),
-      showImpact: (x, y) => this.showImpact(x, y),
+      hasOperator: (post) => this.villagers.isOperating(post),
+      fire: (x, y, target, damage) => this.fx.bolt(x, y, target, () => target.hurt(damage)),
     };
 
     this.colonyHooks = {
       population: () => this.villagers.count,
       onStarve: () => {
         this.villagers.removeOne(this.villagerContext);
+        this.stats.starved++;
         this.ui()?.flash('un aldeano murió de hambre');
       },
-      onNewDay: (day) => {
-        // Amanece: los enemigos que quedaron se retiran y los heridos mejoran.
-        const left = this.enemies.count;
-        this.enemies.clear();
-        this.villagers.advanceHealing();
-        this.ui()?.flash(left > 0 ? `amaneció · se retiraron ${left} enemigos` : `día ${day}`);
-      },
+      onNewDay: (day) => this.dawn(day),
       onNightfall: (night) => this.startWave(night),
     };
 
@@ -489,12 +474,94 @@ export class GameScene extends Phaser.Scene {
     return idx(Math.round(sumX / count), Math.round(sumY / count));
   }
 
-  /** Larga la oleada de la noche, si esta noche toca. */
+  /**
+   * Larga la oleada de la noche, si esta noche toca.
+   *
+   * La anuncia con un cartel y lleva la cámara un momento hacia donde vienen:
+   * aparecen en la niebla, así que lo que se ve son los ojos. Después vuelve
+   * adonde estaba el jugador.
+   */
   private startWave(night: number): void {
     const spawned = this.enemies.startNight(night, this.colony.difficulty, () =>
       this.enemySpawnPoint(),
     );
-    if (spawned > 0) this.ui()?.flash(`¡oleada! ${spawned} enemigos vienen por la aldea`);
+    if (spawned === 0) return;
+
+    const ui = this.ui();
+    if (EnemyManager.isFinalNight(night)) {
+      ui?.announce('LA ÚLTIMA NOCHE', `${spawned - 1} enemigos y su jefe vienen por la aldea`, '#ff6a50');
+    } else {
+      const wave = EnemyManager.waveNumber(night);
+      ui?.announce(`OLEADA ${wave} DE ${WAVES.finalWave}`, `${spawned} enemigos vienen por la aldea`, '#ff8a6a');
+    }
+    this.lookAtWave();
+  }
+
+  private lookAtWave(): void {
+    const where = this.enemies.centroid();
+    if (!where) return;
+
+    const cam = this.cameras.main;
+    const back = { x: cam.midPoint.x, y: cam.midPoint.y };
+    // A mitad de camino: los enemigos aparecen lejos y la idea es ver de qué
+    // lado vienen, no perder de vista la aldea.
+    const x = back.x + (where.x - back.x) * 0.6;
+    const y = back.y + (where.y - back.y) * 0.6;
+    cam.pan(x, y, WAVE_LOOK.panMs, 'Sine.easeInOut');
+    this.time.delayedCall(WAVE_LOOK.panMs + WAVE_LOOK.holdMs, () => {
+      cam.pan(back.x, back.y, WAVE_LOOK.panMs, 'Sine.easeInOut');
+    });
+  }
+
+  /**
+   * Amanece: los enemigos que quedaron se retiran y los heridos mejoran.
+   *
+   * Si la noche que terminó fue la de la última oleada y la cabaña sigue en
+   * pie, se ganó.
+   */
+  private dawn(day: number): void {
+    const left = this.enemies.count;
+    this.enemies.clear();
+    this.villagers.advanceHealing();
+
+    const night = day - 1;
+    if (EnemyManager.hasWave(night) && !this.defeated) {
+      this.stats.wavesSurvived = EnemyManager.waveNumber(night);
+      if (EnemyManager.isFinalNight(night)) {
+        this.ui()?.announce('AMANECE', 'la aldea sobrevivió', '#f4c860');
+        this.time.delayedCall(END_DELAY_MS, () => this.endGame(true));
+        return;
+      }
+      this.ui()?.announce('AMANECE', `la aldea resistió la oleada ${this.stats.wavesSurvived}`, '#f4e07a');
+      return;
+    }
+    this.ui()?.flash(left > 0 ? `amaneció · se retiraron ${left} enemigos` : `día ${day}`);
+  }
+
+  private onEnemyKilled(x: number, y: number, boss: boolean): void {
+    this.stats.enemiesKilled++;
+    this.fx.death(x, y, boss);
+    if (boss) this.ui()?.announce('¡CAYÓ EL JEFE!', 'aguantá hasta el amanecer', '#f4c860');
+  }
+
+  /** Se decidió la partida: frena las órdenes y muestra el cartel del final. */
+  private endGame(victory: boolean): void {
+    if (this.ended) return;
+    this.ended = true;
+    this.setMode('dibujar');
+    this.input.enabled = false;
+    this.scene.sleep('ui');
+
+    this.stats.days = this.colony.day;
+    this.stats.population = this.villagers.count;
+    this.stats.turrets = this.turrets.count;
+    const data: EndData = {
+      victory,
+      stats: { ...this.stats },
+      seed: this.seed,
+      difficulty: this.colony.difficulty,
+    };
+    this.scene.launch('end', data);
   }
 
   /**
@@ -545,6 +612,8 @@ export class GameScene extends Phaser.Scene {
       if (this.world.biome[tile] === BIOME.rio) return 'no se puede construir sobre el río';
       if (this.world.blocked[tile]) return 'ya hay algo construido ahí';
       if (this.areas.owner[tile] !== -1) return 'eso es un área de cultivo';
+      // Taparle el puesto la dejaría sin operador para siempre.
+      if (this.turrets.isPost(tile)) return 'ahí se para el guardia de otra torreta';
     }
     return null;
   }
@@ -568,15 +637,25 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    const post = this.freeTileNear(tileX(origin) + TURRET.footprint, tileY(origin) + 1);
+    // El footprint se bloquea antes de elegir el puesto: si no, cuando al lado
+    // hay río, la búsqueda en espiral podía dejar el puesto adentro de la torre.
     const footprint = this.turretFootprint(origin);
     for (const tile of footprint) this.world.blocked[tile] = 1;
+    // Cada torreta tiene su puesto propio y a la vista: compartido, un solo
+    // guardia la cubría; con niebla, ninguno llegaba a pisarlo.
+    const post = this.freeTileNear(
+      tileX(origin) + TURRET.footprint,
+      tileY(origin) + 1,
+      (tile) => this.revealed[tile] === 1 && !this.turrets.isPost(tile),
+    );
 
     this.colony.money -= TURRET.cost;
     this.turrets.build(origin, post);
     this.guardAnchors.set(-this.turrets.count, origin);
     this.enemyFlow = new FlowField(this.homeTile, (tile) => this.world.blocked[tile] === 0);
 
+    const centre = TURRET.footprint / 2;
+    this.fx.dust((tileX(origin) + centre) * TILE, (tileY(origin) + centre) * TILE);
     this.ui()?.flash('torreta lista · necesita un guardia que la opere');
   }
 
@@ -587,16 +666,19 @@ export class GameScene extends Phaser.Scene {
     this.cabinHp = Math.max(0, this.cabinHp - amount);
     if (this.cabinHp > 0) return;
 
+    // El mundo se congela (ver `update`), pero las partículas y los tweens
+    // siguen: la cabaña se viene abajo en humo antes del cartel.
     this.defeated = true;
-    this.enemies.clear();
-    this.ui()?.flash('la cabaña cayó · se terminó la partida');
-  }
-
-  /** Chispazo de golpe. Se destruye solo al terminar la animación. */
-  private showImpact(x: number, y: number): void {
-    const fx = this.add.sprite(x, y, 'fx-impact', 0).setDepth(8);
-    fx.play(IMPACT_ANIM);
-    fx.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => fx.destroy());
+    this.fx.death(this.cabinTarget.worldX, this.cabinTarget.worldY, true);
+    this.tweens.add({
+      targets: this.cabinSprite,
+      y: this.cabinSprite.y + 6,
+      angle: -4,
+      duration: 900,
+      ease: 'Quad.easeIn',
+      onStart: () => this.cabinSprite.setTint(0x4a3a36),
+    });
+    this.time.delayedCall(END_DELAY_MS, () => this.endGame(false));
   }
 
   private isWalkable(tile: number): boolean {
@@ -605,7 +687,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Primer tile pisable buscando en espiral desde el que se pide. */
-  private freeTileNear(x: number, y: number): number {
+  private freeTileNear(
+    x: number,
+    y: number,
+    accept: (tile: number) => boolean = () => true,
+  ): number {
     for (let radius = 0; radius < 20; radius++) {
       for (let dy = -radius; dy <= radius; dy++) {
         for (let dx = -radius; dx <= radius; dx++) {
@@ -613,7 +699,7 @@ export class GameScene extends Phaser.Scene {
           const py = y + dy;
           if (!inBounds(px, py)) continue;
           const tile = idx(px, py);
-          if (this.isWalkable(tile)) return tile;
+          if (this.isWalkable(tile) && accept(tile)) return tile;
         }
       }
     }
@@ -671,11 +757,24 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private updateNight(deltaSeconds: number): void {
-    const target = this.colony.isNight ? NIGHT_ALPHA : 0;
-    const current = this.nightOverlay.fillAlpha;
-    // Fundido suave para que el cambio de fase no sea un salto seco.
-    this.nightOverlay.setFillStyle(0x1b2a4a, current + (target - current) * Math.min(1, deltaSeconds * 1.5));
+  /**
+   * Oscurece según la hora y abre luz en cada antorcha, cada torreta prendida y
+   * las ventanas de la cabaña, que siempre tiene a alguien adentro de noche.
+   */
+  private updateNight(): void {
+    const sky = skyAt(
+      this.colony.phase,
+      this.colony.phaseProgress,
+      EnemyManager.hasWave(this.colony.day),
+    );
+    this.cabinGlow.setAlpha(this.defeated ? 0 : sky.alpha);
+    this.sky.update(this.cameras.main, sky, (fn) => {
+      this.villagers.forEachLight((x, y) => fn(x, y, LIGHT_RADIUS.torch));
+      this.turrets.forEachLight((x, y) => fn(x, y, LIGHT_RADIUS.turret));
+      if (!this.defeated) {
+        fn(this.cabinTarget.worldX, this.cabinTarget.worldY + TILE, LIGHT_RADIUS.cabin);
+      }
+    });
   }
 
   private refreshUi(deltaSeconds: number): void {
@@ -694,12 +793,15 @@ export class GameScene extends Phaser.Scene {
     ui.setPhase(this.colony.phase, this.jobs.pendingCount);
     ui.setCanBuy(this.colony.canBuyVillager());
     ui.setGuards(this.villagers.guardCount, this.villagers.count);
+    const nightsToWave = EnemyManager.nightsUntilWave(this.colony.day);
     ui.setThreat({
       enemies: this.enemies.count,
       wounded: this.villagers.woundedCount,
-      nightsToWave: EnemyManager.nightsUntilWave(this.colony.day),
-      cabinHealth: this.cabinHp / COMBAT.cabinHp,
+      nightsToWave,
+      nextWave: EnemyManager.waveNumber(this.colony.day + nightsToWave),
+      totalWaves: WAVES.finalWave,
     });
+    ui.setCabin(this.cabinHp / COMBAT.cabinHp);
   }
 
   // --- Áreas -------------------------------------------------------------

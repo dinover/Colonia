@@ -18,9 +18,13 @@ import { pixelDistance, tilesToPixels, type Target } from './combat';
 export interface TurretContext {
   /** El enemigo más cercano dentro del alcance, o null. */
   nearestEnemy: (x: number, y: number, withinPixels: number) => Target | null;
-  /** ¿Hay un aldeano de turno parado en este puesto? */
-  hasOperator: (x: number, y: number) => boolean;
-  showImpact: (x: number, y: number) => void;
+  /** ¿Hay un guardia adentro operando la torreta de este puesto? */
+  hasOperator: (post: number) => boolean;
+  /**
+   * Dispara un virote desde la torreta. El daño se aplica cuando llega, no al
+   * soltarlo: así el golpe coincide con lo que se ve.
+   */
+  fire: (fromX: number, fromY: number, target: Target, damage: number) => void;
 }
 
 class Turret {
@@ -35,6 +39,8 @@ class Turret {
   private readonly centreX: number;
   private readonly centreY: number;
   private fireIn = 0;
+  /** Si en el último update tenía operador: es lo que dice si da luz de noche. */
+  private lit = false;
 
   constructor(scene: Phaser.Scene, origin: number, post: number) {
     this.origin = origin;
@@ -63,13 +69,14 @@ class Turret {
   /** ¿Tiene a alguien operándola en este momento? */
   manned(context: TurretContext): boolean {
     if (!TURRET.requiresOperator) return true;
-    return context.hasOperator((tileX(this.post) + 0.5) * TILE, (tileY(this.post) + 0.5) * TILE);
+    return context.hasOperator(this.post);
   }
 
   update(delta: number, context: TurretContext): void {
     // El halo se resuelve siempre, antes de cualquier salida temprana: si no,
     // quedaría prendido con la torreta vacía mientras espera la recarga.
     const manned = this.manned(context);
+    this.lit = manned;
     this.light.setVisible(manned);
 
     this.fireIn -= delta;
@@ -83,8 +90,18 @@ class Turret {
     if (!enemy) return;
 
     this.fireIn = TURRET.fireSeconds;
-    enemy.hurt(COMBAT.enemyDamage * TURRET.damageMultiplier);
-    context.showImpact(enemy.worldX, enemy.worldY);
+    // Sale de la tronera, arriba de la torre, y no del centro del footprint.
+    context.fire(
+      this.centreX,
+      this.centreY - TILE * 0.6,
+      enemy,
+      COMBAT.enemyDamage * TURRET.damageMultiplier,
+    );
+  }
+
+  /** Centro de la torreta, si está encendida. */
+  lightAt(): { x: number; y: number } | null {
+    return this.lit ? { x: this.centreX, y: this.centreY } : null;
   }
 }
 
@@ -110,17 +127,19 @@ export class TurretManager {
   }
 
   /**
-   * Puesto de torreta sin operar más cercano a un punto, o null.
+   * Puesto de torreta sin reservar más cercano a un punto, o null.
    *
    * Los guardias lo consultan antes de salir a rondar: primero se cubren las
-   * torretas, y recién después se patrulla.
+   * torretas, y recién después se patrulla. Se mira la reserva y no si ya hay
+   * alguien adentro: al anochecer salen todos juntos de la cabaña, y si "libre"
+   * fuera "vacía", todos elegían la misma torreta y se metían ahí.
    */
-  freePost(x: number, y: number, context: TurretContext): number | null {
+  freePost(x: number, y: number, taken: (post: number) => boolean): number | null {
     let best: number | null = null;
     let bestGap = Infinity;
 
     for (const turret of this.turrets) {
-      if (turret.manned(context)) continue;
+      if (taken(turret.post)) continue;
       const gap = pixelDistance(
         x,
         y,
@@ -136,5 +155,13 @@ export class TurretManager {
 
   update(deltaSeconds: number, context: TurretContext): void {
     for (const turret of this.turrets) turret.update(deltaSeconds, context);
+  }
+
+  /** Recorre las torretas encendidas, para que la noche les abra un charco de luz. */
+  forEachLight(fn: (x: number, y: number) => void): void {
+    for (const turret of this.turrets) {
+      const light = turret.lightAt();
+      if (light) fn(light.x, light.y);
+    }
   }
 }

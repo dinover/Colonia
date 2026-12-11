@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
+import { EndScene } from './scenes/EndScene';
 import { GameScene } from './scenes/GameScene';
+import { TitleScene } from './scenes/TitleScene';
 import { UiScene } from './scenes/UiScene';
 
 const game = new Phaser.Game({
@@ -17,7 +19,7 @@ const game = new Phaser.Game({
     mode: Phaser.Scale.RESIZE,
     autoCenter: Phaser.Scale.CENTER_BOTH,
   },
-  scene: [BootScene, GameScene, UiScene],
+  scene: [BootScene, TitleScene, GameScene, UiScene, EndScene],
 });
 
 // Expuesto solo para inspeccionar el estado desde la consola durante el desarrollo.

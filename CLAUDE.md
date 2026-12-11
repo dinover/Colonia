@@ -45,6 +45,8 @@ src/
   world/flowfield.ts    distancias por anchura hasta un tile, para viajes largos
   render/tileset.ts     pega los spritesheets sueltos en un tileset único de canvas
   render/roads.ts       pieza + rotación de camino según máscara de vecinos
+  render/fx.ts          efectos: virotes, humo, temblor, partículas, texturas runtime
+  render/nightSky.ts    oscuridad de noche con agujeros de luz, atardecer/amanecer
   input/AreaDrawer.ts   arrastre del rectángulo y vista previa en vivo
   sim/jobs.ts           bolsa de trabajos derivada del estado de los tiles
   sim/villagers.ts      aldeanos: máquina de estados + intención
@@ -52,8 +54,11 @@ src/
   sim/turrets.ts        torretas, su puesto de operador y el disparo
   sim/combat.ts         tipos y barra de vida comunes a los dos bandos
   sim/colony.ts         dinero, comida, ciclo día/noche, hambre
-  scenes/               Boot (carga), Game (mundo), Ui (HUD)
+  scenes/               Boot (carga), Title, Game (mundo), Ui (HUD), End (cartel final)
 ```
+
+Sin `?seed=` en la URL el juego arranca en el título y `GameScene` no corre:
+para probar desde la consola, entrar siempre con una semilla.
 
 Estado del mundo que ya existe y conviene reusar en vez de duplicar:
 
@@ -153,8 +158,16 @@ antorcha propia (se enciende la de la torreta) y con un `return` temprano en
 
 Ojo con una consecuencia de eso: como el operador es `gone`, **`nearestOutside`
 no lo encuentra**, y por eso saber si una torreta está ocupada va por
-`VillagerManager.hasOperatorAt()`, que busca justamente por `operatingTurret`.
+`VillagerManager.isOperating(post)`, que busca justamente por `operatingTurret`.
 Si algún día se cambia una de las dos, hay que mirar la otra.
+
+**El puesto se reserva al elegirlo, no al llegar** (`Villager.post`). Antes
+"libre" era "nadie adentro", y como al anochecer salen todos juntos de la
+cabaña, todos elegían la misma torreta y se metían los cuatro ahí. La reserva se
+suelta al terminar el turno (`updateDuty`) o al caer herido. Por la misma razón
+"operada" se resuelve por la reserva y no por distancia al puesto: con dos
+torretas pegadas, un operador prendía las dos. Cada torreta tiene puesto propio,
+y `turretProblem` no deja construir encima del puesto de otra.
 
 ## Cosas que ya se averiguaron (no volver a investigarlas)
 
@@ -224,19 +237,45 @@ El bucle de juego está cerrado y jugable: dibujar área → limpiar → arar �
 sembrar → cosechar → comida → comprar aldeanos, con día/noche, hambre y
 exploración. Verificado en el navegador de punta a punta.
 
-El combate ya anda: oleadas desde la noche 20, enemigos que vadean el río y van
-a la cabaña, guardias que interceptan, heridos que convalecen y derrota si la
-cabaña cae.
-
-Lo siguiente en la lista del README son las **torretas**. `TURRET` ya está en
-`config.ts` y `building-turret` cargado; falta el modo de colocación (se puede
-copiar el patrón de modos de `GameScene.setMode`) y que dispare, para lo cual
-`EnemyManager.nearest()` ya devuelve blanco.
+El combate y las torretas andan, y la partida tiene principio y fin: título,
+7 oleadas con jefe en la última, victoria al amanecer siguiente, derrota si cae
+la cabaña y cartel final. Las fases 1 y 2 de `PLAN-EPICO.md` están hechas; sigue
+el sonido (fase 3) y el arte nuevo (fase 4, con `PROMPT-ASSETS.md`).
 
 Después vienen las construcciones (cuartel, chozas, puentes), la caza con los
 sprites de ciervo y jabalí que están sin usar, y el guardado.
 
-Antes de agregar cosas nuevas, leer "Deudas conocidas" en el README. La más
-importante es que **el balance está sin jugar de verdad**: el bucle cierra pero
-la comida sobra enseguida. Conviene sentarse a jugarlo y tunear `config.ts`
-antes de apilar sistemas encima.
+### Cómo se reinicia una partida
+
+"Jugar otra vez" **recarga la página** con `?seed=…&dif=…` en vez de reiniciar
+las escenas. Phaser reusa la instancia de `GameScene` al reiniciarla y los
+campos inicializados en la clase no vuelven a correr, así que cada campo
+olvidado sería una segunda partida rara. Si algún día hace falta reiniciar sin
+recargar, hay que mover toda la inicialización de campos a `create()`.
+
+### Efectos y noche
+
+`render/fx.ts` (`Effects`) tiene todo lo que es sensación y no simulación:
+virotes, humo, temblor, brasas, luciérnagas. La única excepción es el virote,
+que aplica el daño de la torreta **al llegar**: `TurretContext.fire` no pega,
+dispara. `render/nightSky.ts` es la oscuridad: un `RenderTexture` en
+coordenadas de mundo que sigue a la cámara, se llena de oscuro y se le borra
+(`erase`) un círculo por cada luz. Toda fuente de luz nueva tiene que sumarse en
+`GameScene.updateNight()` y, si querés brasas, en el `fx.update` de `update()`.
+
+### Cómo se midió el balance
+
+Con un bot que corre en la consola del navegador y llama a `scene.update(0, 50)`
+en un loop: 28 días de juego tardan unos 20 segundos. Arma áreas de 6x6 según la
+población, compra aldeanos si sobra comida y levanta torretas antes de cada
+oleada. Las áreas se crean con `scene.areas.evaluate(bordeComoSet)` y
+`scene.createArea(check)`, y las torretas con `scene.buildTurret(origen)`.
+Además, `await import('/src/config.ts')` devuelve el mismo módulo que usa el
+juego, así que se pueden probar valores en vivo sin tocar el archivo. Dos
+cuidados: los `delayedCall` corren en tiempo real, así que el cartel del final
+aparece recién después de que el loop termina; y el loop no puede pasar de los
+30 s del `javascript_tool`, hay que partirlo en tandas.
+
+Antes de agregar cosas nuevas, leer "Deudas conocidas" en el README. El balance
+ahora está medido, pero **con un bot y no con una persona**: conviene jugar una
+partida entera antes de apilar sistemas encima.

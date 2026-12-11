@@ -9,7 +9,9 @@ npm install
 npm run dev
 ```
 
-Abre en `http://localhost:5178`. Para repetir un mapa: `?seed=DEMO-0001`.
+Abre en `http://localhost:5178`, en la pantalla de título: ahí se elige la
+dificultad y la semilla. Con `?seed=DEMO-0001` en la URL se saltea el título y
+se juega directo ese mapa (`&dif=facil|normal|dificil` para la dificultad).
 
 ## Controles
 
@@ -43,13 +45,17 @@ meterse en la niebla. El resto se guarda en la cabaña hasta que amanezca. Ser
 guardia es un turno, no un oficio: de día son aldeanos como cualquier otro y
 trabajan el campo. Con el botón se cambia cuántos hacen la guardia.
 
-A partir de la noche 20, y después cada 3 noches, viene una oleada. Los enemigos
-aparecen en la oscuridad del borde del mapa, cruzan el río a nado y van derecho
-a voltear la cabaña; solo se desvían si se cruzan de frente con un aldeano. Los
-guardias salen a interceptarlos. Un aldeano que cae no muere: queda herido un
-par de días y recién después vuelve a trabajar. Estar adentro de la cabaña
-protege, así que mandar a todos de guardia es tan mala idea como no mandar a
-nadie. **Si la cabaña se queda sin vida, se terminó la partida.**
+A partir de la noche 10, y después cada 3 noches, viene una oleada. Los enemigos
+aparecen en la oscuridad del borde del mapa (se los ve venir por los ojos), cruzan
+el río a nado y van derecho a voltear la cabaña; solo se desvían si se cruzan de
+frente con un aldeano. Los guardias salen a interceptarlos. Un aldeano que cae no
+muere: queda herido un par de días y recién después vuelve a trabajar. Estar
+adentro de la cabaña protege, así que mandar a todos de guardia es tan mala idea
+como no mandar a nadie. **Si la cabaña se queda sin vida, se terminó la partida.**
+
+Son 7 oleadas. La última, en la noche 28, es más grande y trae un **jefe**: si
+al amanecer la cabaña sigue en pie, **se gana**. Una partida entera dura unos 70
+minutos.
 
 Las torretas pegan el triple que un aldeano y de lejos, pero **no disparan
 solas**: necesitan un guardia adentro. El que la opera se mete en la torreta —
@@ -82,34 +88,46 @@ Andando:
 - Exploración automática cuando no hay trabajo, con límite de distancia
 - Turno de guardia nocturno: por defecto la mitad de la aldea, con antorcha que
   ilumina y ronda por todo lo explorado; el resto se resguarda en la cabaña
-- Oleadas desde la noche 20 y después cada 3, creciendo de tamaño
-- Combate cuerpo a cuerpo con barras de vida y chispazo de impacto; los enemigos
-  vadean el río, van a voltear la cabaña y se desvían solo si se cruzan a alguien
+- 7 oleadas desde la noche 10 y después cada 3, creciendo de tamaño; la última
+  con un jefe
+- Combate cuerpo a cuerpo con barras de vida, chispazo y destello blanco al
+  golpear; los enemigos vadean el río, van a voltear la cabaña y se desvían solo
+  si se cruzan a alguien, y al caer se deshacen en humo
 - Aldeanos heridos que se retiran a convalecer un par de días
-- Derrota si la cabaña se queda sin vida
-- Torretas: se ubican con el mouse, cuestan plata, ocupan 2x2 y disparan solo si
-  un guardia se mete adentro a manejarlas
+- Torretas: se ubican con el mouse, cuestan plata, ocupan 2x2 y disparan
+  virotes solo si un guardia se mete adentro a manejarlas. Cada guardia reserva
+  su torreta, así que se reparten una por cabeza
+- Pantalla de título (dificultad y semilla), victoria al pasar la última oleada,
+  derrota si cae la cabaña, y cartel final con resumen y "jugar otra vez"
+- Noche oscura de verdad, con luz solo alrededor de antorchas, torretas y la
+  cabaña; atardecer y amanecer graduales, cielo rojizo las noches de oleada
+- Anuncio de cada oleada con cartel y la cámara mirando de dónde vienen;
+  temblor de cámara cuando golpean la cabaña; brasas, luciérnagas y humo de
+  chimenea
+- Vida de la cabaña siempre a la vista en el HUD
 
 Pendiente (en orden sugerido):
 
-1. Construcciones: cuartel, chozas, puentes para cruzar el río
-2. Caza y animales (los sprites de ciervo y jabalí están sin usar)
-3. Guardado (localStorage) y menú de modos/dificultad
-4. Pantalla de derrota y de victoria de verdad: hoy la derrota es un cartel y la
-   simulación que se frena
+1. Sonido: no hay ninguno todavía (ver `PLAN-EPICO.md`, fase 3)
+2. Arte nuevo (`PROMPT-ASSETS.md` y fase 4 del plan)
+3. Construcciones: cuartel, chozas, puentes para cruzar el río
+4. Caza y animales (los sprites de ciervo y jabalí están sin usar)
+5. Guardado (localStorage)
 
 ### Deudas conocidas
 
-- **El balance está sin jugar.** El bucle cierra pero es holgado: la comida sobra
-  enseguida y el dinero es lo que escasea. Todo lo tuneable está en `config.ts`
-  marcado con `TUNE`; lo primero a mirar es `FOOD.perHarvest` contra
-  `FOOD.perVillagerPerDay` y `GROWTH.stageSeconds`.
+- **El balance está medido con un bot, no jugado por una persona.** Con un bot
+  que juega acelerado, normal se gana si se invierte en torretas y se pierde en
+  la última noche si no; en difícil el bot pierde con la plata sin gastar. La
+  comida sigue sobrando a partir de la mitad de la partida. Todo está en
+  `config.ts` marcado con `TUNE`.
 - Los props del borde se borran sin pagar al pavimentar, y al borrar el área no
   vuelven. Lo lógico sería que los limpie un aldeano y cobre, como pasa con los
   del interior.
-- La antorcha del guardia y su halo de luz se dibujan en runtime en
-  `GameScene.buildTorchTextures()` porque el set de assets no trae ninguna de las
-  dos. Si algún día llega arte de verdad, se reemplazan ahí.
+- La antorcha, los halos de luz, el virote, los ojos de los enemigos y las
+  partículas se dibujan en runtime en `render/fx.ts` (`buildTextures`) porque el
+  set de assets no los trae. Si llega arte de verdad, se reemplazan ahí con los
+  mismos nombres.
 - Dos áreas pegadas generan una banda de camino de dos tiles de ancho. Funciona,
   pero lo lógico sería que la segunda reutilice el camino de la primera.
 - El interior del área sin trabajar se marca con el overlay de highlight, que es
@@ -132,6 +150,8 @@ src/
   world/flowfield.ts    distancias hasta la cabaña, para el viaje largo de los enemigos
   render/tileset.ts     combina los spritesheets sueltos en un tileset único
   render/roads.ts       elige pieza y rotación de camino según los vecinos
+  render/fx.ts          virotes, humo, temblor de cámara y partículas
+  render/nightSky.ts    la oscuridad de la noche, recortada por las luces
   input/AreaDrawer.ts   arrastre del rectángulo y vista previa en vivo
   sim/jobs.ts           bolsa de trabajos derivada del estado de los tiles
   sim/villagers.ts      aldeanos: trabajar, explorar, resguardarse, pelear
@@ -139,7 +159,7 @@ src/
   sim/turrets.ts        torretas: apuntan y disparan si hay quien las opere
   sim/combat.ts         lo que comparten los dos bandos: blancos y barra de vida
   sim/colony.ts         dinero, comida, ciclo día/noche y hambre
-  scenes/               Boot (carga), Game (mundo), Ui (HUD)
+  scenes/               Boot (carga), Title, Game (mundo), Ui (HUD), End (final)
 public/assets/          los PNG y el manifest.json del handoff de Claude Design
 ```
 
