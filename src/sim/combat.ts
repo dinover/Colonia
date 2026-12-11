@@ -53,6 +53,27 @@ export class HealthBar {
   }
 }
 
+/**
+ * Cuadro de una hoja de unidad según para dónde mira y el paso de la caminata.
+ *
+ * La disposición se lee del tamaño del PNG en vez de fijarla: las hojas de la
+ * v1 traen 2 cuadros por dirección y las de la v2 traen 4, y así el código
+ * anda con cualquiera de las dos. Hojas de 4 filas: una fila por dirección
+ * (abajo, arriba, izquierda, derecha) y una columna por paso. Tiras de una
+ * fila (el herido): un cuadro por dirección si hay 4, y si no, el único que hay.
+ */
+export function unitFrame(
+  sprite: Phaser.GameObjects.Sprite,
+  facing: number,
+  step: number,
+): number {
+  const source = sprite.texture.getSourceImage();
+  const columns = Math.max(1, Math.floor(source.width / TILE));
+  const rows = Math.max(1, Math.floor(source.height / TILE));
+  if (rows >= 4) return facing * columns + (step % columns);
+  return columns >= 4 ? facing : 0;
+}
+
 /** Cuánto dura el destello blanco de un golpe, en milisegundos. */
 const HIT_FLASH_MS = 70;
 
@@ -74,3 +95,6 @@ export function flashHit(sprite: Phaser.GameObjects.Sprite, tint?: number): void
 
 /** Clave de la animación de impacto que crea GameScene. */
 export const IMPACT_ANIM = 'impacto';
+
+/** Clave del parpadeo de la llama de la antorcha. Ver `Effects`. */
+export const TORCH_ANIM = 'antorcha-llama';

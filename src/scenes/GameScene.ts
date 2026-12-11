@@ -225,7 +225,8 @@ export class GameScene extends Phaser.Scene {
       case BIOME.cerro:
         return this.tileset.at('terrain-cerro', v % 3);
       case BIOME.rio:
-        return this.tileset.at('terrain-rio', 0);
+        // Ver animateWater: los dos slots se animan a contratiempo.
+        return this.tileset.at('terrain-rio', v % 2);
       default:
         return this.tileset.at('terrain-pradera', v % 3);
     }
@@ -1069,6 +1070,12 @@ export class GameScene extends Phaser.Scene {
 
   // --- Animación ---------------------------------------------------------
 
+  /**
+   * Los dos slots del agua van a contratiempo: mientras uno muestra el cuadro
+   * 0, el otro muestra el 1. Con un solo tile en todo el río, el brillo de cada
+   * tile se repetía en grilla; mezclando los dos slots por variante, la grilla
+   * se rompe y el río sigue animado.
+   */
   private animateWater(): void {
     let frame = 0;
     this.time.addEvent({
@@ -1077,6 +1084,7 @@ export class GameScene extends Phaser.Scene {
       callback: () => {
         frame = frame === 0 ? 1 : 0;
         this.tileset.repaint('terrain-rio', 0, frame);
+        this.tileset.repaint('terrain-rio', 1, 1 - frame);
       },
     });
   }

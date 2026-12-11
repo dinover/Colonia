@@ -18,7 +18,15 @@ import { findNearestMatching, findPath, type PathQuery } from '../world/pathfind
 import { idx, PROP, type World } from '../world/worldgen';
 import { tileX, tileY } from '../world/areas';
 import type { CropField } from '../world/crops';
-import { flashHit, HealthBar, pixelDistance, tilesToPixels, type Target } from './combat';
+import {
+  flashHit,
+  HealthBar,
+  pixelDistance,
+  tilesToPixels,
+  unitFrame,
+  TORCH_ANIM,
+  type Target,
+} from './combat';
 import type { Job, JobBoard } from './jobs';
 
 /** Filas del spritesheet de unidades. */
@@ -79,7 +87,7 @@ class Villager implements Target {
   readonly sprite: Phaser.GameObjects.Sprite;
   /** Halo de la antorcha; solo se ve de noche y solo en guardias. */
   private readonly torchLight: Phaser.GameObjects.Image;
-  private readonly torch: Phaser.GameObjects.Image;
+  private readonly torch: Phaser.GameObjects.Sprite;
 
   /** Anotado para hacer la guardia. De día no cambia nada. */
   private assigned = false;
@@ -122,7 +130,12 @@ class Villager implements Target {
 
     this.sprite = scene.add.sprite(x, y, SKIN.villager, 0).setDepth(6);
     this.bar = new HealthBar(scene, 7);
-    this.torch = scene.add.image(x, y, 'antorcha').setDepth(7).setVisible(false);
+    this.torch = scene.add.sprite(x, y, 'antorcha').setDepth(7).setVisible(false);
+    // Cada antorcha arranca en un cuadro al azar: si no, todas las llamas de
+    // la ronda parpadean al unísono.
+    if (scene.anims.exists(TORCH_ANIM)) {
+      this.torch.play({ key: TORCH_ANIM, startFrame: Phaser.Math.Between(0, 3) });
+    }
     // Por encima del oscurecido de noche, para que abra un charco de luz.
     this.torchLight = scene.add
       .image(x, y, 'luz-antorcha')
@@ -163,7 +176,7 @@ class Villager implements Target {
     // Terminó el turno (amaneció o lo desanotaron): la torreta queda para otro.
     if (!onDuty) this.post = null;
     this.sprite.setTexture(onDuty ? SKIN.guard : SKIN.villager);
-    this.sprite.setFrame(this.facing * 2);
+    this.sprite.setFrame(unitFrame(this.sprite, this.facing, 0));
   }
 
   get tile(): number {
@@ -237,7 +250,7 @@ class Villager implements Target {
 
     this.hp = COMBAT.villagerHp;
     this.sprite.setTexture(SKIN.villager);
-    this.sprite.setFrame(this.facing * 2);
+    this.sprite.setFrame(unitFrame(this.sprite, this.facing, 0));
     this.idleWait = 0;
   }
 
@@ -360,7 +373,7 @@ class Villager implements Target {
       this.job = null;
     }
     this.sprite.setTexture('unit-villager-hurt');
-    this.sprite.setFrame(0);
+    this.sprite.setFrame(unitFrame(this.sprite, this.facing, 0));
     this.enterShelter(context);
     context.onWounded();
   }
@@ -636,13 +649,13 @@ class Villager implements Target {
     this.intent = 'none';
     this.state = 'idle';
     this.idleWait = 0;
-    this.sprite.setFrame(this.facing * 2);
+    this.sprite.setFrame(unitFrame(this.sprite, this.facing, 0));
   }
 
   private arrive(context: VillagerContext): void {
     this.path = [];
     this.pathStep = 0;
-    this.sprite.setFrame(this.facing * 2);
+    this.sprite.setFrame(unitFrame(this.sprite, this.facing, 0));
 
     switch (this.intent) {
       case 'job':
@@ -692,9 +705,9 @@ class Villager implements Target {
     this.stepTimer += delta * 1000;
     if (this.stepTimer >= VILLAGER.stepMs) {
       this.stepTimer = 0;
-      this.stepFrame = this.stepFrame === 0 ? 1 : 0;
+      this.stepFrame++;
     }
-    this.sprite.setFrame(this.facing * 2 + this.stepFrame);
+    this.sprite.setFrame(unitFrame(this.sprite, this.facing, this.stepFrame));
   }
 }
 

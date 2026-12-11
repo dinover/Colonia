@@ -214,7 +214,8 @@
         "grass-var1",
         "grass-var2",
         "grass-sand-edge"
-      ]
+      ],
+      "notes": "var0-2 mix at random tile by tile (same background tone, only details change). grass-sand-edge: grass west, sand east; flat, can be rotated by 90 degrees"
     },
     "terrain-monte.png": {
       "frameW": 16,
@@ -259,7 +260,8 @@
           3
         ]
       },
-      "fps": 2
+      "fps": 2,
+      "notes": "water has no direction (ripple rings + glints). Shore: sand north, water south, flat so it can be rotated by 90 degrees for the other banks. Both frames share the same background, so they join each other"
     },
     "terrain-camino.png": {
       "frameW": 16,
@@ -271,7 +273,28 @@
         "path-corner",
         "path-cross",
         "path-end"
-      ]
+      ],
+      "connections": {
+        "path-straight": [
+          "E",
+          "W"
+        ],
+        "path-corner": [
+          "E",
+          "S"
+        ],
+        "path-cross": [
+          "N",
+          "E",
+          "S",
+          "W"
+        ],
+        "path-end": [
+          "N"
+        ]
+      },
+      "rotatable": true,
+      "notes": "flat packed earth, no directional shading; every connecting edge is dirt from corner to corner, ruts at 5 and 10 px from the edge so rotated pieces line up"
     },
     "terrain-transiciones.png": {
       "frameW": 16,
@@ -305,7 +328,7 @@
         "stubble"
       ],
       "transparent": false,
-      "notes": "drawn on top of terrain-arado; stages progress left to right"
+      "notes": "drawn instead of terrain-arado: each stage includes its own tilled soil, identical to terrain-arado"
     },
     "prop-weed.png": {
       "frameW": 16,
@@ -351,7 +374,8 @@
         3,
         3
       ],
-      "role": "townhall-main-base"
+      "role": "townhall-main-base",
+      "notes": "top-down 3/4: thatched roof dominates, thin front wall with door and windows. Chimney mouth ~(35,4), window glow centre (24,29)"
     },
     "building-barracks.png": {
       "frameW": 48,
@@ -386,7 +410,19 @@
         2
       ],
       "role": "defensive-turret",
-      "notes": "operator villager sprite drawn separately on top at night"
+      "notes": "unmanned. Operator enters the tower and is not drawn; bolts leave from (16,6)"
+    },
+    "building-turret-lit.png": {
+      "frameW": 32,
+      "frameH": 32,
+      "cols": 1,
+      "rows": 1,
+      "footprintTiles": [
+        2,
+        2
+      ],
+      "role": "defensive-turret-manned",
+      "notes": "shown while a guard is inside: lit brazier at (9,6), where the light halo is centred, and glowing loophole"
     },
     "building-bridge.png": {
       "frameW": 16,
@@ -406,7 +442,7 @@
     "unit-villager.png": {
       "frameW": 16,
       "frameH": 16,
-      "cols": 2,
+      "cols": 4,
       "rows": 4,
       "transparent": true,
       "rows_map": {
@@ -416,8 +452,10 @@
         "3": "right"
       },
       "cols_map": {
-        "0": "idle/walk-frame0",
-        "1": "walk-frame1"
+        "0": "contact/idle",
+        "1": "step",
+        "2": "contact",
+        "3": "step"
       }
     },
     "unit-hunter.png": {
@@ -437,7 +475,7 @@
     "unit-guard.png": {
       "frameW": 16,
       "frameH": 16,
-      "cols": 2,
+      "cols": 4,
       "rows": 4,
       "transparent": true,
       "rows_map": {
@@ -446,12 +484,18 @@
         "2": "left",
         "3": "right"
       },
-      "notes": "villager palette variant, grey armor + shield, night defender"
+      "notes": "helmet with red plume, sword and shield; the game draws the torch at the right hand",
+      "cols_map": {
+        "0": "contact/idle",
+        "1": "step",
+        "2": "contact",
+        "3": "step"
+      }
     },
     "unit-enemy.png": {
       "frameW": 16,
       "frameH": 16,
-      "cols": 2,
+      "cols": 4,
       "rows": 4,
       "transparent": true,
       "rows_map": {
@@ -460,7 +504,13 @@
         "2": "left",
         "3": "right"
       },
-      "notes": "distinct silhouette: wider body, spiked head, glowing eyes, dark red palette"
+      "notes": "hooded, face in shadow with no eyes: the game overlays two red dots 3px above frame centre; scaled x1.7 and tinted red for the boss",
+      "cols_map": {
+        "0": "contact/idle",
+        "1": "step",
+        "2": "contact",
+        "3": "step"
+      }
     },
     "unit-deer.png": {
       "frameW": 16,
@@ -493,11 +543,20 @@
     "unit-villager-hurt.png": {
       "frameW": 16,
       "frameH": 16,
-      "cols": 1,
+      "cols": 4,
       "rows": 1,
       "transparent": true,
+      "cols_map": {
+        "0": "down",
+        "1": "up",
+        "2": "left",
+        "3": "right"
+      },
       "frames": [
-        "hurt"
+        "hurt-down",
+        "hurt-up",
+        "hurt-left",
+        "hurt-right"
       ]
     },
     "fx-impact.png": {
@@ -511,7 +570,8 @@
         "impact-1",
         "impact-2"
       ],
-      "animation": "play once, ~120ms per frame"
+      "animation": "play once, ~120ms per frame",
+      "notes": "flash, sparks and splinters opening out, embers and dust; centred; emissive"
     },
     "overlay-fog.png": {
       "frameW": 16,
@@ -519,21 +579,23 @@
       "cols": 1,
       "rows": 1,
       "transparent": true,
-      "notes": "unexplored fog of war tile"
+      "notes": "unexplored fog, about 80% opacity (alpha 198-208), tiles seamlessly with itself"
     },
     "overlay-highlight-valid.png": {
       "frameW": 16,
       "frameH": 16,
       "cols": 1,
       "rows": 1,
-      "transparent": true
+      "transparent": true,
+      "notes": "seamless soft green wash, no frame (alpha 156-168). Drawn at 35% by the game for the permanent crop-area fill"
     },
     "overlay-highlight-invalid.png": {
       "frameW": 16,
       "frameH": 16,
       "cols": 1,
       "rows": 1,
-      "transparent": true
+      "transparent": true,
+      "notes": "seamless soft red wash, no frame (alpha 156-168)"
     },
     "ui-icons.png": {
       "frameW": 16,
@@ -555,11 +617,71 @@
       "frameH": 6,
       "cols": 3,
       "rows": 1,
+      "transparent": true,
       "frames": [
         "full",
         "mid",
         "low"
-      ]
+      ],
+      "thresholds": {
+        "full": "life > 2/3",
+        "mid": "1/3 <= life <= 2/3",
+        "low": "life < 1/3"
+      },
+      "notes": "each frame is a whole bar with a dark frame; the fill length and colour are drawn in (green full, yellow 8/14, red 3/14). Corner pixels transparent"
+    },
+    "antorcha.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 4,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "flame-0",
+        "flame-1",
+        "flame-2",
+        "flame-3"
+      ],
+      "animation": "loop",
+      "fps": 8,
+      "overlayOn": "unit-guard.png",
+      "stick": {
+        "x": [
+          11,
+          12
+        ],
+        "y": [
+          7,
+          13
+        ]
+      },
+      "flame": {
+        "x": [
+          10,
+          14
+        ],
+        "y": [
+          2,
+          7
+        ]
+      },
+      "lightCenter": {
+        "x": 12,
+        "y": 5
+      },
+      "notes": "drawn over the guard frame at the same origin, any direction and frame. Pixel (12,11) is left empty so the guard's fist shows gripping the stick. Emissive: draw it above the night veil"
+    },
+    "virote.png": {
+      "frameW": 12,
+      "frameH": 5,
+      "cols": 1,
+      "rows": 1,
+      "transparent": true,
+      "tip": {
+        "x": 11,
+        "y": 2
+      },
+      "notes": "crossbow bolt pointing right, tip on the right edge, centred vertically; no directional light, rotate it toward the target (pivot on the tip)"
     }
   },
   "notes": [

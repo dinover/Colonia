@@ -72,11 +72,18 @@ Hoy el juego **no tiene audio**, y es lo que más lo hace sentir "básico".
 archivo, 16x16, layout de frames, footprints). Lo que propongo es ir por tandas,
 en este orden de impacto:
 
-1. **Unidades**: guardia con espada y escudo, enemigo, aldeano, con 4 frames de
-   caminata por dirección. Es lo que más se mira.
-2. **Cabaña y torreta** en vista cenital, con la variante de torreta encendida.
-3. **Antorcha, halo de luz y virote** (hoy se dibujan por código).
-4. **Terreno**: camino consistente, río neutro, niebla seamless.
+1. ~~**Unidades**: guardia con espada y escudo, enemigo, aldeano, con 4 frames de
+   caminata por dirección. Es lo que más se mira.~~ Hecho: pedido en
+   `PROMPT-ASSETS-TANDA-1.md`, probado de día y de noche.
+2. ~~**Cabaña y torreta** en vista cenital, con la variante de torreta
+   encendida.~~ Hecho: pedido en `PROMPT-ASSETS-TANDA-2.md`. La luz de la
+   torreta sale del brasero (`BRAZIER` en `sim/turrets.ts`).
+3. ~~**Antorcha, halo de luz y virote** (hoy se dibujan por código).~~ Hecho
+   después del terreno: pedido en `PROMPT-ASSETS-TANDA-4.md`, con el impacto,
+   la barra de vida y el relleno de áreas. Los halos quedaron en código.
+4. ~~**Terreno**: camino consistente, río neutro, niebla seamless.~~ Hecho
+   antes que el punto 3, porque el suelo era lo que más desentonaba: pedido en
+   `PROMPT-ASSETS-TANDA-3.md`, con trigo y props incluidos.
 5. **Autotiling** de bordes entre biomas (lo más trabajoso, lo último).
 
 Cada tanda: la pedís (o la pido yo, ver abajo), se bajan los PNG a

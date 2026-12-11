@@ -6,8 +6,8 @@
  * cada torreta ocupa a alguien que si no estaría rondando, y el que la opera
  * queda parado en un lugar fijo, expuesto.
  *
- * El disparo es instantáneo: se descuenta la vida y se dibuja el impacto sobre
- * el enemigo. No hay proyectil que viaje.
+ * El disparo sale como virote (`TurretContext.fire`) y el daño se aplica al
+ * llegar, no al soltarlo.
  */
 
 import Phaser from 'phaser';
@@ -26,6 +26,13 @@ export interface TurretContext {
    */
   fire: (fromX: number, fromY: number, target: Target, damage: number) => void;
 }
+
+/**
+ * Dónde está el brasero en `building-turret-lit`, en píxeles desde la esquina
+ * del sprite. La luz sale de ahí y no del centro: si no, el halo queda corrido
+ * respecto del fuego que se ve. Si cambia el dibujo, cambia esto.
+ */
+const BRAZIER = { x: 9, y: 6 };
 
 class Turret {
   /** Tile superior izquierdo del footprint. */
@@ -55,7 +62,7 @@ class Turret {
 
     // Por encima del oscurecido de la noche, como la antorcha del guardia.
     this.light = scene.add
-      .image(this.centreX, this.centreY, 'luz-antorcha')
+      .image(tileX(origin) * TILE + BRAZIER.x, tileY(origin) * TILE + BRAZIER.y, 'luz-antorcha')
       .setDepth(11.5)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setVisible(false);
@@ -76,6 +83,9 @@ class Turret {
     // El halo se resuelve siempre, antes de cualquier salida temprana: si no,
     // quedaría prendido con la torreta vacía mientras espera la recarga.
     const manned = this.manned(context);
+    if (manned !== this.lit) {
+      this.sprite.setTexture(manned ? 'building-turret-lit' : 'building-turret');
+    }
     this.lit = manned;
     this.light.setVisible(manned);
 
@@ -99,9 +109,9 @@ class Turret {
     );
   }
 
-  /** Centro de la torreta, si está encendida. */
+  /** El brasero, si la torreta está encendida. */
   lightAt(): { x: number; y: number } | null {
-    return this.lit ? { x: this.centreX, y: this.centreY } : null;
+    return this.lit ? { x: this.light.x, y: this.light.y } : null;
   }
 }
 

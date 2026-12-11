@@ -186,10 +186,11 @@ y `turretProblem` no deja construir encima del puesto de otra.
   un botón del HUD también le llega a `GameScene`. Lo que lo frena es el flag
   `uiHover` del registry, que ponen los botones en `pointerover`/`pointerout`.
   Todo botón nuevo tiene que usar `makeButton()` de `UiScene` para heredarlo.
-- **Las cuatro piezas de `terrain-camino` no comparten estilo**: la recta cubre
-  el tile entero y el codo / cruce / punta son de tierra fina con pasto en las
-  esquinas. Por eso `roadPiece()` devuelve la recta para los cruces. Está
-  documentado en el `default` de esa función.
+- **Las piezas de `terrain-camino` se rotan**, así que no pueden traer sombreado
+  direccional, y el cruce tiene que cubrir el tile entero: donde dos áreas
+  quedan pegadas, toda la banda de dos tiles de ancho cae en el `default` de
+  `roadPiece()`. Con el cruce de la v1, que tenía pasto en las esquinas, la
+  banda parecía una escalera.
 - **El error `Framebuffer status: Incomplete Attachment` en consola es del
   entorno**, no del juego: aparece con la página recién cargada y sin tocar nada.
 
@@ -262,6 +263,14 @@ dispara. `render/nightSky.ts` es la oscuridad: un `RenderTexture` en
 coordenadas de mundo que sigue a la cámara, se llena de oscuro y se le borra
 (`erase`) un círculo por cada luz. Toda fuente de luz nueva tiene que sumarse en
 `GameScene.updateNight()` y, si querés brasas, en el `fx.update` de `update()`.
+
+`Effects.buildTextures` dibuja por código las texturas que el set no trae, pero
+**solo si no existe ya una con esa clave**. Así la antorcha y el virote vienen de
+PNG (`antorcha.png`, `virote.png`) y el código queda de respaldo. Los halos
+(`luz-antorcha`, `luz-mascara`) y las partículas siguen siendo de código a
+propósito: son degradados y puntos que se tiñen. Lo que emite luz (ojos,
+impacto, halos) va por encima del oscurecido, en las capas 11.5 a 11.7; si no,
+de noche queda gris.
 
 ### Cómo se midió el balance
 

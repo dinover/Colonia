@@ -15,7 +15,14 @@ import { BOSS, COMBAT, TILE, WAVES, type Difficulty } from '../config';
 import { findPath, type PathQuery } from '../world/pathfinding';
 import { tileX, tileY } from '../world/areas';
 import { idx } from '../world/worldgen';
-import { flashHit, HealthBar, pixelDistance, tilesToPixels, type Target } from './combat';
+import {
+  flashHit,
+  HealthBar,
+  pixelDistance,
+  tilesToPixels,
+  unitFrame,
+  type Target,
+} from './combat';
 
 /** Filas del spritesheet de unidades. */
 const FACE = { down: 0, up: 1, left: 2, right: 3 } as const;
@@ -231,9 +238,9 @@ class Enemy implements Target {
     this.stepTimer += delta * 1000;
     if (this.stepTimer >= 180) {
       this.stepTimer = 0;
-      this.stepFrame = this.stepFrame === 0 ? 1 : 0;
+      this.stepFrame++;
     }
-    this.sprite.setFrame(this.facing * 2 + this.stepFrame);
+    this.sprite.setFrame(unitFrame(this.sprite, this.facing, this.stepFrame));
   }
 }
 

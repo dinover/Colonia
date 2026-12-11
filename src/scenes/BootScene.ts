@@ -25,10 +25,15 @@ const BUILDINGS = [
   'building-barracks',
   'building-hut',
   'building-turret',
+  // La torreta con alguien adentro: brasero prendido y tronera iluminada.
+  'building-turret-lit',
   'building-bridge',
 ];
 
-/** Unidades: 2 columnas (frames de caminata) x 4 filas (abajo, arriba, izq, der). */
+/**
+ * Unidades: 4 filas (abajo, arriba, izq, der) y una columna por cuadro de
+ * caminata. Las nuevas traen 4 y las viejas 2; `unitFrame` se adapta a las dos.
+ */
 const UNITS = ['unit-villager', 'unit-hunter', 'unit-guard', 'unit-enemy', 'unit-deer', 'unit-boar'];
 
 export class BootScene extends Phaser.Scene {
@@ -45,7 +50,11 @@ export class BootScene extends Phaser.Scene {
       this.load.spritesheet(key, `${key}.png`, { frameWidth: 16, frameHeight: 16 });
     }
 
-    this.load.image('unit-villager-hurt', 'unit-villager-hurt.png');
+    // Spritesheet aunque la v1 sea un solo cuadro: la v2 trae uno por dirección.
+    this.load.spritesheet('unit-villager-hurt', 'unit-villager-hurt.png', { frameWidth: 16, frameHeight: 16 });
+    // Antorcha y virote: si faltan, `Effects.buildTextures` dibuja unos de respaldo.
+    this.load.spritesheet('antorcha', 'antorcha.png', { frameWidth: 16, frameHeight: 16 });
+    this.load.image('virote', 'virote.png');
     this.load.spritesheet('fx-impact', 'fx-impact.png', { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet('ui-icons', 'ui-icons.png', { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet('ui-healthbar', 'ui-healthbar.png', { frameWidth: 16, frameHeight: 6 });

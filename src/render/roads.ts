@@ -62,16 +62,12 @@ export function roadPiece(mask: number): RoadPiece {
     case 0:
       return piece(FRAME.end, 0);
 
-    // Tres o cuatro vecinos. La pieza de cruce es de tierra fina con pasto en
-    // las esquinas, y cuando dos áreas quedan pegadas se forma una banda de
-    // camino de dos tiles de ancho donde todos los tiles caen en este caso: el
-    // cruce deja una hilera de muescas verdes que parece una escalera. La recta
-    // es el único frame que cubre el tile entero, así que un cruce armado con
-    // rectas se ve como tierra maciza, que es lo que corresponde.
-    default: {
-      const vertical = (mask & DIR.n) !== 0 && (mask & DIR.s) !== 0;
-      const horizontal = (mask & DIR.e) !== 0 && (mask & DIR.w) !== 0;
-      return piece(FRAME.straight, vertical && !horizontal ? 1 : 0);
-    }
+    // Tres o cuatro vecinos. Cuando dos áreas quedan pegadas se forma una banda
+    // de camino de dos tiles de ancho donde todos los tiles caen en este caso,
+    // así que el cruce tiene que cubrir el tile entero de tierra. El de la v1 no
+    // lo hacía (tenía pasto en las esquinas y la banda parecía una escalera) y
+    // acá se usaba la recta; el de la tanda 3 sí, y ya se puede usar el cruce.
+    default:
+      return piece(FRAME.cross, 0);
   }
 }

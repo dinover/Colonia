@@ -12,7 +12,7 @@
 
 import Phaser from 'phaser';
 import { TILE } from '../config';
-import { IMPACT_ANIM, type Target } from '../sim/combat';
+import { IMPACT_ANIM, TORCH_ANIM, type Target } from '../sim/combat';
 
 /** Velocidad del virote, en píxeles de mundo por segundo. */
 const BOLT_SPEED = 300;
@@ -57,6 +57,17 @@ export class Effects {
         key: IMPACT_ANIM,
         frames: scene.anims.generateFrameNumbers('fx-impact', { start: 0, end: 2 }),
         frameRate: 8,
+      });
+    }
+
+    // Solo si el PNG trae los cuadros: la antorcha de respaldo que dibuja
+    // `buildTextures` es uno solo y no hay nada que animar.
+    if (!scene.anims.exists(TORCH_ANIM) && scene.textures.get('antorcha').frameTotal > 2) {
+      scene.anims.create({
+        key: TORCH_ANIM,
+        frames: scene.anims.generateFrameNumbers('antorcha', {}),
+        frameRate: 8,
+        repeat: -1,
       });
     }
 
@@ -114,9 +125,14 @@ export class Effects {
       .setDepth(11.7);
   }
 
-  /** Chispazo de golpe. Se destruye solo al terminar la animación. */
+  /**
+   * Chispazo de golpe. Se destruye solo al terminar la animación.
+   *
+   * Va por encima del oscurecido de la noche, como los ojos: es luz, y abajo
+   * del velo quedaba como una mancha gris justo cuando más se mira.
+   */
   impact(x: number, y: number): void {
-    const fx = this.scene.add.sprite(x, y, 'fx-impact', 0).setDepth(8);
+    const fx = this.scene.add.sprite(x, y, 'fx-impact', 0).setDepth(11.6);
     fx.play(IMPACT_ANIM);
     fx.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => fx.destroy());
   }
@@ -126,7 +142,10 @@ export class Effects {
    * llama a `onHit`. Si el blanco cae antes por otro golpe, el virote se pierde.
    */
   bolt(fromX: number, fromY: number, target: Target, onHit: () => void): void {
+    // Pivotea en la punta, que es el último píxel a la derecha: así el golpe
+    // cae cuando la punta toca al blanco y no cuando llega el centro del asta.
     const image = this.scene.add.image(fromX, fromY, 'virote').setDepth(8);
+    image.setOrigin((image.width - 0.5) / image.width, 0.5);
     image.setRotation(Math.atan2(target.worldY - fromY, target.worldX - fromX));
     this.bolts.push({ image, target, onHit });
   }

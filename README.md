@@ -165,19 +165,24 @@ public/assets/          los PNG y el manifest.json del handoff de Claude Design
 
 ## Notas sobre los assets
 
-Son los placeholders del handoff de Claude Design. Limitaciones conocidas que
-afectan al render y que conviene tener presentes al reemplazarlos:
+Las unidades (aldeano, guardia, enemigo y herido), la cabaña, la torreta, el
+terreno, el trigo, los props, la niebla, la antorcha, el virote, el impacto, la
+barra de vida y el relleno de áreas ya son del rediseño en Claude Design:
+vista cenital, 4 cuadros de caminata por dirección y las 4 direcciones
+distintas. La torreta tiene una variante encendida (`building-turret-lit`) que
+se muestra mientras alguien la opera. Limitaciones conocidas que afectan al
+render y que conviene tener presentes al reemplazarlos:
 
-- No hay animación de caminata real (los 2 frames por dirección son casi iguales)
-- Las 4 direcciones de las unidades no se distinguen entre sí
-- Falta el set de autotiling: solo hay 3 tiles de transición y el camino tiene
-  4 piezas en una sola rotación (las 4 orientaciones salen rotando el tile)
-- Las 4 piezas de camino no son del mismo estilo: la recta cubre el tile entero
-  y el codo, el cruce y la punta son de tierra fina con pasto en las esquinas.
-  Por eso `render/roads.ts` usa la recta también para los cruces. Cuando lleguen
-  assets consistentes, el `default` de `roadPiece` vuelve a ser la pieza de cruce
-- El tile de fog no es seamless: se ve la grilla al superponerlo
-- El río es direccional (las rayas van todas en el mismo sentido)
+- El cuartel, la choza y el puente (sin usar todavía) siguen con el estilo
+  viejo, y el cazador, el ciervo y el jabalí siguen con 2 cuadros
+- Falta el autotiling: los bordes entre biomas y entre pasto y agua son rectos
+  y escalonados. `terrain-transiciones` sigue siendo de la v1 y no se usa
+- El camino tiene 4 piezas en una sola rotación (las 4 orientaciones salen
+  rotando el tile), por eso no lleva sombreado direccional
+- El río tiene un solo tile de agua; para que no se note la grilla, sus dos
+  cuadros se animan a contratiempo en tiles vecinos (`animateWater`)
 
 Al reemplazarlos, mantener los nombres de archivo y el layout de frames que
-describe `public/assets/manifest.json`; el código lee todo desde ahí.
+describe `public/assets/manifest.json`; el código lee todo desde ahí. Las hojas
+de unidades pueden traer 2 o 4 cuadros por dirección: `unitFrame()` en
+`src/sim/combat.ts` saca la cuenta del ancho del PNG.
