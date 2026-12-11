@@ -65,7 +65,8 @@ export interface VillagerContext {
   /** Un guardia cayó herido y se retira a curarse. */
   onWounded: () => void;
   onMoney: (amount: number) => void;
-  onFood: (amount: number) => void;
+  /** Comida cosechada; la posición es para que la cosecha suene donde pasó. */
+  onFood: (amount: number, x: number, y: number) => void;
   /** Un prop dejó de existir y hay que borrarlo del render. */
   onPropCleared: (tile: number) => void;
 }
@@ -613,7 +614,7 @@ class Villager implements Target {
       case 'harvest':
         context.crops.harvest(job.tile);
         // Parte se guarda para comer y parte se vende.
-        context.onFood(HARVEST.food);
+        context.onFood(HARVEST.food, this.worldX, this.worldY);
         context.onMoney(HARVEST.money);
         break;
     }

@@ -13,6 +13,7 @@
 import Phaser from 'phaser';
 import { TILE } from '../config';
 import { IMPACT_ANIM, TORCH_ANIM, type Target } from '../sim/combat';
+import { soundFor, type SoundBoard } from '../audio/sound';
 
 /** Velocidad del virote, en píxeles de mundo por segundo. */
 const BOLT_SPEED = 300;
@@ -42,6 +43,8 @@ interface Bolt {
 
 export class Effects {
   private readonly scene: Phaser.Scene;
+  /** Cada efecto que se ve también suena, desde donde se ve. */
+  private readonly audio: SoundBoard | null;
   private readonly bolts: Bolt[] = [];
   private readonly smoke: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly embers: Phaser.GameObjects.Particles.ParticleEmitter;
@@ -50,6 +53,7 @@ export class Effects {
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
+    this.audio = soundFor(scene);
     Effects.buildTextures(scene);
 
     if (!scene.anims.exists(IMPACT_ANIM)) {
@@ -134,6 +138,7 @@ export class Effects {
   impact(x: number, y: number): void {
     const fx = this.scene.add.sprite(x, y, 'fx-impact', 0).setDepth(11.6);
     fx.play(IMPACT_ANIM);
+    this.audio?.play('golpe', x, y);
     fx.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => fx.destroy());
   }
 
@@ -148,11 +153,13 @@ export class Effects {
     image.setOrigin((image.width - 0.5) / image.width, 0.5);
     image.setRotation(Math.atan2(target.worldY - fromY, target.worldX - fromX));
     this.bolts.push({ image, target, onHit });
+    this.audio?.play('virote', fromX, fromY);
   }
 
   /** Muerte de un enemigo: se deshace en humo. El jefe además sacude todo. */
   death(x: number, y: number, boss: boolean): void {
     this.smoke.explode(boss ? 46 : 12, x, y);
+    this.audio?.play(boss ? 'muerte-jefe' : 'muerte', x, y);
     if (!boss) return;
     this.embers.explode(30, x, y);
     this.shake('enorme');
@@ -161,6 +168,7 @@ export class Effects {
   /** Polvo de obra: algo se acaba de levantar ahí. */
   dust(x: number, y: number): void {
     this.smoke.explode(18, x, y);
+    this.audio?.play('obra', x, y);
   }
 
   shake(kind: Shake): void {

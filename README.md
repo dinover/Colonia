@@ -21,6 +21,7 @@ se juega directo ese mapa (`&dif=facil|normal|dificil` para la dificultad).
 - **Botón derecho**: arrastrar para mover el mapa
 - **Rueda**: zoom
 - `ESC`: cancelar lo que se está dibujando o volver al modo normal
+- `M` o el botón de arriba a la derecha: silenciar el juego (queda guardado)
 - Botones abajo a la derecha: poner una torreta, borrar un área, elegir cuántos
   hacen guardia y comprar aldeanos. Los de torreta y borrar son modos: mientras
   están activos el botón izquierdo hace eso en vez de dibujar áreas
@@ -105,14 +106,19 @@ Andando:
   temblor de cámara cuando golpean la cabaña; brasas, luciérnagas y humo de
   chimenea
 - Vida de la cabaña siempre a la vista en el HUD
+- Sonido sintetizado, sin archivos: golpes, virotes, muertes, cuerno de oleada,
+  cosecha, compra, golpes a la cabaña, amanecer, victoria y derrota. Los
+  efectos suenan desde donde pasan (más bajo y paneados si están lejos de la
+  cámara). Música generada: tranquila de día, un zumbido grave de noche y
+  tambores encima mientras hay enemigos, con fundido entre las tres
+- Arte nuevo en unidades, construcciones, terreno y efectos (Claude Design)
 
 Pendiente (en orden sugerido):
 
-1. Sonido: no hay ninguno todavía (ver `PLAN-EPICO.md`, fase 3)
-2. Arte nuevo (`PROMPT-ASSETS.md` y fase 4 del plan)
-3. Construcciones: cuartel, chozas, puentes para cruzar el río
-4. Caza y animales (los sprites de ciervo y jabalí están sin usar)
-5. Guardado (localStorage)
+1. Autotiling de los bordes entre biomas y del agua (última tanda de arte)
+2. Construcciones: cuartel, chozas, puentes para cruzar el río
+3. Caza y animales (los sprites de ciervo y jabalí están sin usar)
+4. Guardado (localStorage)
 
 ### Deudas conocidas
 
@@ -152,6 +158,7 @@ src/
   render/roads.ts       elige pieza y rotación de camino según los vecinos
   render/fx.ts          virotes, humo, temblor de cámara y partículas
   render/nightSky.ts    la oscuridad de la noche, recortada por las luces
+  audio/sound.ts        efectos y música sintetizados con Web Audio
   input/AreaDrawer.ts   arrastre del rectángulo y vista previa en vivo
   sim/jobs.ts           bolsa de trabajos derivada del estado de los tiles
   sim/villagers.ts      aldeanos: trabajar, explorar, resguardarse, pelear

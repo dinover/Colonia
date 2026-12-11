@@ -11,8 +11,8 @@ pero no se puede ganar**, y al perder la pantalla se queda congelada.
 
 ---
 
-> **Estado:** fases 1 y 2 hechas y verificadas en el navegador. Quedan la 3
-> (sonido) y la 4 (arte). Lo que cambió respecto de lo planeado: la victoria es
+> **Estado:** fases 1 a 4 hechas y verificadas en el navegador. Del arte queda
+> el autotiling de los bordes entre biomas. Lo que cambió respecto de lo planeado: la victoria es
 > en la noche 28 y no en la 40 (primera oleada en la 10), y el balance se midió
 > con un bot que juega acelerado, no con partidas a mano.
 
@@ -55,6 +55,12 @@ El salto más grande por esfuerzo. Todo con el arte actual.
 - **Transiciones**: atardecer y amanecer graduales en vez de un corte.
 
 ## Fase 3 — Sonido (código + archivos CC0)
+
+> **Hecha**, con un cambio: la música también se genera por código en vez de
+> venir de packs CC0. Así el juego sigue sin archivos de audio ni licencias, y
+> la música de oleada se suma arriba de la de noche en vez de cortarla. Los
+> efectos no usan ZzFX sino un sintetizador propio de pocas primitivas
+> (`audio/sound.ts`), que además ubica cada sonido según la cámara.
 
 Hoy el juego **no tiene audio**, y es lo que más lo hace sentir "básico".
 

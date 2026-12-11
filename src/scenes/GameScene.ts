@@ -15,6 +15,7 @@ import {
 } from '../config';
 import { Tileset, TILESET_KEY } from '../render/tileset';
 import { Effects } from '../render/fx';
+import { soundFor, type Mood, type SoundBoard } from '../audio/sound';
 import { NightSky, skyAt } from '../render/nightSky';
 import { DIR, roadPiece } from '../render/roads';
 import { generateWorld, idx, inBounds, PROP, type World } from '../world/worldgen';
@@ -79,6 +80,7 @@ export class GameScene extends Phaser.Scene {
   private fogLayer!: Phaser.Tilemaps.TilemapLayer;
   private sky!: NightSky;
   private fx!: Effects;
+  private audio: SoundBoard | null = null;
   private cabinSprite!: Phaser.GameObjects.Image;
   private cabinGlow!: Phaser.GameObjects.Image;
   private seed = '';
@@ -161,6 +163,7 @@ export class GameScene extends Phaser.Scene {
 
     this.setupCamera();
     this.cameras.main.fadeIn(600, 0, 0, 0);
+    this.setupSound();
     this.setupDrawing();
     this.setupSimulation();
     this.animateWater();
@@ -194,6 +197,30 @@ export class GameScene extends Phaser.Scene {
     });
     this.updateNight();
     this.refreshUi(seconds);
+    this.audio?.setMood(this.currentMood());
+  }
+
+  // --- Sonido ------------------------------------------------------------
+
+  private setupSound(): void {
+    this.audio = soundFor(this);
+    const cam = this.cameras.main;
+    this.audio?.setListener(() => ({
+      x: cam.midPoint.x,
+      y: cam.midPoint.y,
+      width: cam.worldView.width,
+    }));
+  }
+
+  /**
+   * Qué música corresponde ahora. La de oleada depende de que haya enemigos y
+   * no de la fase: una noche sin oleada es tranquila, y la música tensa se
+   * apaga sola cuando cae el último aunque falte para el amanecer.
+   */
+  private currentMood(): Mood {
+    if (this.ended) return 'silencio';
+    if (!this.colony.isNight) return 'dia';
+    return this.enemies.count > 0 ? 'oleada' : 'noche';
   }
 
   // --- Capas -------------------------------------------------------------
@@ -366,7 +393,10 @@ export class GameScene extends Phaser.Scene {
       isRoad: (tile) => this.road[tile] === 1,
       nearestEnemy: (x, y, within) => this.enemies.nearest(x, y, within),
       showImpact: (x, y) => this.fx.impact(x, y),
-      onWounded: () => this.ui()?.flash('un guardia cayó herido'),
+      onWounded: () => {
+        this.audio?.play('herido');
+        this.ui()?.flash('un guardia cayó herido');
+      },
       isRevealed: (tile) => this.revealed[tile] === 1,
       revealAround: (tile) => {
         this.revealCircle(tileX(tile), tileY(tile), VILLAGER.visionRadius);
@@ -374,7 +404,8 @@ export class GameScene extends Phaser.Scene {
       onMoney: (amount) => {
         this.colony.money += amount;
       },
-      onFood: (amount) => {
+      onFood: (amount, x, y) => {
+        this.audio?.play('cosecha', x, y);
         this.colony.food += amount;
         this.stats.foodHarvested += amount;
       },
@@ -412,7 +443,10 @@ export class GameScene extends Phaser.Scene {
       stepHome: (tile) => this.enemyFlow.next(tile),
       stepsHome: (tile) => this.enemyFlow.stepsFrom(tile),
       showImpact: (x, y) => this.fx.impact(x, y),
-      onCabinHit: (boss) => this.fx.shake(boss ? 'fuerte' : 'leve'),
+      onCabinHit: (boss) => {
+        this.fx.shake(boss ? 'fuerte' : 'leve');
+        this.audio?.play('cabana', cabinCenter.x, cabinCenter.y);
+      },
     };
 
     this.turretContext = {
@@ -488,6 +522,7 @@ export class GameScene extends Phaser.Scene {
     );
     if (spawned === 0) return;
 
+    this.audio?.play('cuerno');
     const ui = this.ui();
     if (EnemyManager.isFinalNight(night)) {
       ui?.announce('LA ÚLTIMA NOCHE', `${spawned - 1} enemigos y su jefe vienen por la aldea`, '#ff6a50');
@@ -530,10 +565,12 @@ export class GameScene extends Phaser.Scene {
       this.stats.wavesSurvived = EnemyManager.waveNumber(night);
       if (EnemyManager.isFinalNight(night)) {
         this.ui()?.announce('AMANECE', 'la aldea sobrevivió', '#f4c860');
+        this.audio?.play('victoria');
         this.time.delayedCall(END_DELAY_MS, () => this.endGame(true));
         return;
       }
       this.ui()?.announce('AMANECE', `la aldea resistió la oleada ${this.stats.wavesSurvived}`, '#f4e07a');
+      this.audio?.play('amanecer');
       return;
     }
     this.ui()?.flash(left > 0 ? `amaneció · se retiraron ${left} enemigos` : `día ${day}`);
@@ -670,6 +707,9 @@ export class GameScene extends Phaser.Scene {
     // El mundo se congela (ver `update`), pero las partículas y los tweens
     // siguen: la cabaña se viene abajo en humo antes del cartel.
     this.defeated = true;
+    this.audio?.play('derrota');
+    // `update` ya no corre, así que la música no se entera sola de que terminó.
+    this.audio?.setMood('silencio');
     this.fx.death(this.cabinTarget.worldX, this.cabinTarget.worldY, true);
     this.tweens.add({
       targets: this.cabinSprite,
@@ -709,11 +749,13 @@ export class GameScene extends Phaser.Scene {
 
   private buyVillager(): void {
     if (!this.colony.canBuyVillager()) {
+      this.audio?.play('error');
       this.ui()?.flash(`faltan $${this.colony.villagerCost - this.colony.money} para un aldeano`);
       return;
     }
     this.colony.buyVillager();
     this.villagers.spawn(this.homeTile);
+    this.audio?.play('compra');
     this.ui()?.flash('llegó un aldeano nuevo');
   }
 
@@ -811,7 +853,10 @@ export class GameScene extends Phaser.Scene {
     this.drawer = new AreaDrawer(this, this.areas, {
       onPreview: (check) => this.paintPreview(check),
       onCommit: (check) => this.createArea(check),
-      onReject: (reason) => this.ui()?.flash(reason),
+      onReject: (reason) => {
+        this.audio?.play('error');
+        this.ui()?.flash(reason);
+      },
     });
 
     this.input.keyboard?.on('keydown-ESC', () => {

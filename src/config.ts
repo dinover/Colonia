@@ -260,5 +260,24 @@ export const BOSS = {
  */
 export const DAY_CYCLE = { daySeconds: 90, nightSeconds: 60 };
 
+/**
+ * Sonido. Todo se sintetiza en `audio/sound.ts`, no hay archivos. TUNE
+ *
+ * La música va bastante por debajo de los efectos: está para dar clima, y si
+ * compite con el golpe o el cuerno se pierde la información.
+ */
+export const AUDIO = {
+  master: 0.7,
+  sfx: 0.9,
+  music: 0.22,
+  /** Segundos del fundido entre la música de día, de noche y de oleada. */
+  crossfadeSeconds: 3,
+  /**
+   * Un sonido a más de esta cantidad de anchos de pantalla del centro de la
+   * cámara ya no se oye. Así una pelea lejana no tapa lo que se está mirando.
+   */
+  hearingScreens: 1.2,
+};
+
 export const STARTING_VILLAGERS = 2;
 export const STARTING_MONEY = 50;

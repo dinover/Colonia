@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { STARTING_MONEY, STARTING_VILLAGERS, TURRET, VILLAGER } from '../config';
 import type { Phase } from '../sim/colony';
+import { soundFor } from '../audio/sound';
 
 /**
  * HUD.
@@ -35,6 +36,7 @@ export class UiScene extends Phaser.Scene {
   private guardButton!: Phaser.GameObjects.Text;
   private deleteButton!: Phaser.GameObjects.Text;
   private turretButton!: Phaser.GameObjects.Text;
+  private muteButton!: Phaser.GameObjects.Text;
   private flashEvent?: Phaser.Time.TimerEvent;
   private canBuy = false;
 
@@ -69,6 +71,7 @@ export class UiScene extends Phaser.Scene {
       .setVisible(false);
 
     this.buildBuyButton(style);
+    this.buildMuteButton(small);
 
     this.cabinBar = this.add.graphics();
     this.cabinLabel = this.add
@@ -108,6 +111,27 @@ export class UiScene extends Phaser.Scene {
     this.setMode('dibujar');
   }
 
+  /**
+   * Silencio. Lo maneja el HUD solo, sin pasar por GameScene: el sonido es uno
+   * para todo el juego y no es parte de la partida. Queda guardado entre
+   * partidas, porque el que lo apagó una vez lo quiere apagado siempre.
+   */
+  private buildMuteButton(style: Phaser.Types.GameObjects.Text.TextStyle): void {
+    this.muteButton = this.makeButton(style, '#2b2320', 'silenciar').setOrigin(1, 0);
+    const audio = soundFor(this);
+    const label = () => {
+      this.muteButton.setText(audio?.muted ? 'sonido: no  [M]' : 'sonido: sí  [M]');
+    };
+    const toggle = () => {
+      audio?.toggleMute();
+      label();
+    };
+    this.events.on('silenciar', toggle);
+    this.input.keyboard?.on('keydown-M', toggle);
+    if (!audio) this.muteButton.setVisible(false);
+    label();
+  }
+
   private makeButton(
     style: Phaser.Types.GameObjects.Text.TextStyle,
     background: string,
@@ -120,7 +144,10 @@ export class UiScene extends Phaser.Scene {
 
     button.on('pointerover', () => this.registry.set('uiHover', true));
     button.on('pointerout', () => this.registry.set('uiHover', false));
-    button.on('pointerdown', () => this.events.emit(event));
+    button.on('pointerdown', () => {
+      soundFor(this)?.play('click');
+      this.events.emit(event);
+    });
     return button;
   }
 
@@ -159,6 +186,7 @@ export class UiScene extends Phaser.Scene {
     this.flashText.setPosition(width / 2, height - 76);
     this.phaseText.setPosition(width - 10, 10);
     this.threatText.setPosition(width - 10, 40);
+    this.muteButton.setPosition(width - 10, 66);
     this.buyButton.setPosition(width - 10, height - 10);
     this.guardButton.setPosition(width - 10, height - 16 - this.buyButton.height);
     this.deleteButton.setPosition(

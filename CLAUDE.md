@@ -47,6 +47,7 @@ src/
   render/roads.ts       pieza + rotación de camino según máscara de vecinos
   render/fx.ts          efectos: virotes, humo, temblor, partículas, texturas runtime
   render/nightSky.ts    oscuridad de noche con agujeros de luz, atardecer/amanecer
+  audio/sound.ts        efectos y música sintetizados con Web Audio, sin archivos
   input/AreaDrawer.ts   arrastre del rectángulo y vista previa en vivo
   sim/jobs.ts           bolsa de trabajos derivada del estado de los tiles
   sim/villagers.ts      aldeanos: máquina de estados + intención
@@ -240,8 +241,9 @@ exploración. Verificado en el navegador de punta a punta.
 
 El combate y las torretas andan, y la partida tiene principio y fin: título,
 7 oleadas con jefe en la última, victoria al amanecer siguiente, derrota si cae
-la cabaña y cartel final. Las fases 1 y 2 de `PLAN-EPICO.md` están hechas; sigue
-el sonido (fase 3) y el arte nuevo (fase 4, con `PROMPT-ASSETS.md`).
+la cabaña y cartel final. Las fases 1 a 4 de `PLAN-EPICO.md` están hechas: el
+sonido y el arte nuevo (pedido en tandas, `PROMPT-ASSETS-TANDA-*.md`). Del arte
+falta el autotiling de los bordes entre biomas.
 
 Después vienen las construcciones (cuartel, chozas, puentes), la caza con los
 sprites de ciervo y jabalí que están sin usar, y el guardado.
@@ -271,6 +273,30 @@ PNG (`antorcha.png`, `virote.png`) y el código queda de respaldo. Los halos
 propósito: son degradados y puntos que se tiñen. Lo que emite luz (ojos,
 impacto, halos) va por encima del oscurecido, en las capas 11.5 a 11.7; si no,
 de noche queda gris.
+
+### Sonido
+
+`audio/sound.ts` sintetiza todo con Web Audio: no hay archivos de audio. Usa el
+`AudioContext` de Phaser porque Phaser ya lo desbloquea en el primer click (los
+navegadores no dejan sonar nada antes), y es **uno solo para todo el juego**
+(`soundFor(scene)`), porque el HUD y el mundo están en escenas distintas y
+comparten el silencio.
+
+- Los efectos visibles ya suenan solos: `Effects.impact`, `bolt`, `death` y
+  `dust` llaman a `play` con su posición. Un efecto nuevo en `fx.ts` que tenga
+  que sonar va por el mismo lado; uno que no se ve (cuerno, compra) se llama
+  desde `GameScene`.
+- Con posición, el volumen y el paneo salen de la distancia al centro de la
+  cámara (`AUDIO.hearingScreens`). Sin posición suena centrado: es para la
+  interfaz y para lo que le pasa a toda la aldea.
+- `MIN_GAP` evita que diez golpes en el mismo frame suenen diez veces más fuerte.
+- La música es generativa y la elige `GameScene.currentMood()` en cada frame;
+  `setMood` con la misma de antes no hace nada. Cada capa tiene su bus y el
+  fundido es entre buses. La de oleada depende de que haya enemigos, no de la
+  fase.
+- La mezcla se midió con un `AnalyserNode` colgado de `master` desde la
+  consola: la música de oleada tiene que quedar por debajo del golpe y del
+  virote, o en combate no se oye la pelea.
 
 ### Cómo se midió el balance
 
