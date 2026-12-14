@@ -270,6 +270,10 @@ export const AUDIO = {
   master: 0.7,
   sfx: 0.9,
   music: 0.22,
+  /** Corte de agudos de toda la mezcla. Más alto vuelve el sonido de 8 bits. */
+  lowpassHz: 5200,
+  /** Largo de la cola de la reverb: es la mitad de lo "místico". */
+  reverbSeconds: 3.4,
   /** Segundos del fundido entre la música de día, de noche y de oleada. */
   crossfadeSeconds: 3,
   /**

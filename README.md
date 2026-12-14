@@ -22,9 +22,11 @@ se juega directo ese mapa (`&dif=facil|normal|dificil` para la dificultad).
 - **Rueda**: zoom
 - `ESC`: cancelar lo que se está dibujando o volver al modo normal
 - `M` o el botón de arriba a la derecha: silenciar el juego (queda guardado)
-- Botones abajo a la derecha: poner una torreta, borrar un área, elegir cuántos
-  hacen guardia y comprar aldeanos. Los de torreta y borrar son modos: mientras
-  están activos el botón izquierdo hace eso en vez de dibujar áreas
+- Barra de acciones abajo al centro: torreta (`T`), borrar un área (`B`),
+  guardias de noche con `−` y `+` (también con las teclas) y comprar aldeano
+  (`C`). Los de torreta y borrar son modos: mientras están activos el botón
+  izquierdo hace eso en vez de dibujar áreas. Pasando el mouse por un botón
+  aparece qué hace
 
 ## Cómo se juega
 
@@ -109,9 +111,14 @@ Andando:
 - Sonido sintetizado, sin archivos: golpes, virotes, muertes, cuerno de oleada,
   cosecha, compra, golpes a la cabaña, amanecer, victoria y derrota. Los
   efectos suenan desde donde pasan (más bajo y paneados si están lejos de la
-  cámara). Música generada: tranquila de día, un zumbido grave de noche y
-  tambores encima mientras hay enemigos, con fundido entre las tres
+  cámara). Música generada: de día acordes suaves con una melodía de campana y
+  reverb larga, de noche un zumbido grave, y tambores encima mientras hay
+  enemigos, con fundido entre las tres. Sin agudos: todo pasa por un pasabajos
 - Arte nuevo en unidades, construcciones, terreno y efectos (Claude Design)
+- HUD rehecho: recursos con números que avisan cuando suben o bajan, vida de la
+  cabaña y reloj de cuánto falta para la noche, panel de la oleada que viene,
+  barra de acciones con atajos y ayuda al pasar el mouse. El título y el cartel
+  final usan los mismos paneles y botones. Falta el arte (tanda 5)
 
 Pendiente (en orden sugerido):
 
@@ -130,14 +137,10 @@ Pendiente (en orden sugerido):
 - Los props del borde se borran sin pagar al pavimentar, y al borrar el área no
   vuelven. Lo lógico sería que los limpie un aldeano y cobre, como pasa con los
   del interior.
-- La antorcha, los halos de luz, el virote, los ojos de los enemigos y las
-  partículas se dibujan en runtime en `render/fx.ts` (`buildTextures`) porque el
-  set de assets no los trae. Si llega arte de verdad, se reemplazan ahí con los
-  mismos nombres.
 - Dos áreas pegadas generan una banda de camino de dos tiles de ancho. Funciona,
   pero lo lógico sería que la segunda reutilice el camino de la primera.
-- El interior del área sin trabajar se marca con el overlay de highlight, que es
-  un contorno: repetido por tile queda una grilla tenue en vez de un relleno.
+- Los paneles y botones del HUD se dibujan por código y no hay íconos: el arte
+  está pedido en `PROMPT-ASSETS-TANDA-5.md`.
 - Los aldeanos se pisan entre ellos: no hay noción de ocupación de tile.
 - El río todavía no se cruza, así que un área al otro lado queda inalcanzable y
   los aldeanos la ignoran. Se destraba con los puentes.
@@ -159,6 +162,7 @@ src/
   render/fx.ts          virotes, humo, temblor de cámara y partículas
   render/nightSky.ts    la oscuridad de la noche, recortada por las luces
   audio/sound.ts        efectos y música sintetizados con Web Audio
+  ui/kit.ts             paleta, letras, panel y botón comunes a las escenas
   input/AreaDrawer.ts   arrastre del rectángulo y vista previa en vivo
   sim/jobs.ts           bolsa de trabajos derivada del estado de los tiles
   sim/villagers.ts      aldeanos: trabajar, explorar, resguardarse, pelear

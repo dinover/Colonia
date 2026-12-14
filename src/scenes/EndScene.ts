@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import type { Difficulty } from '../config';
+import { COLOR, Panel, textStyle, UiButton } from '../ui/kit';
 
 /** Lo que se cuenta a lo largo de la partida para el resumen del final. */
 export interface RunStats {
@@ -42,7 +43,9 @@ export class EndScene extends Phaser.Scene {
 
     const panel = this.add.container(cx, height / 2).setAlpha(0);
     const title = data.victory ? 'LA ALDEA RESISTIÓ' : 'LA CABAÑA CAYÓ';
-    const color = data.victory ? '#f4c860' : '#e0574a';
+    const color = data.victory ? COLOR.gold : COLOR.bad;
+    // El resumen va en un panel: sobre el mapa oscurecido los números flotaban.
+    panel.add(new Panel(this, 0, 20, 380, 190));
     const { stats } = data;
     const subtitle = data.victory
       ? `aguantaste las ${stats.totalWaves} oleadas`
@@ -50,20 +53,13 @@ export class EndScene extends Phaser.Scene {
 
     panel.add(
       this.add
-        .text(0, -150, title, {
-          fontFamily: 'monospace',
-          fontSize: '52px',
-          fontStyle: 'bold',
-          color,
-          stroke: '#1a1210',
-          strokeThickness: 10,
-        })
+        .text(0, -150, title, textStyle(54, { fontStyle: 'bold', color, stroke: '#140c08', strokeThickness: 10 }))
         .setOrigin(0.5)
         .setShadow(0, 5, '#000000', 8, true, true),
     );
     panel.add(
       this.add
-        .text(0, -96, subtitle, { fontFamily: 'monospace', fontSize: '17px', color: '#f4ecd8' })
+        .text(0, -100, subtitle, textStyle(18, { fontStyle: 'italic' }))
         .setOrigin(0.5),
     );
 
@@ -76,47 +72,30 @@ export class EndScene extends Phaser.Scene {
       ['torretas', stats.turrets],
     ] as const;
     lines.forEach(([label, value], i) => {
-      const y = -48 + i * 26;
+      const y = -42 + i * 25;
       panel.add(
         this.add
-          .text(-150, y, label, { fontFamily: 'monospace', fontSize: '15px', color: '#a89f94' })
+          .text(-160, y, label, textStyle(14, { color: COLOR.muted }))
           .setOrigin(0, 0.5),
       );
       panel.add(
         this.add
-          .text(150, y, String(value), { fontFamily: 'monospace', fontSize: '15px', color: '#f4ecd8' })
+          .text(160, y, String(value), textStyle(16, { fontStyle: 'bold' }))
           .setOrigin(1, 0.5),
       );
     });
 
-    panel.add(this.button(-110, 140, 'jugar otra vez', '#f4c860', '#1a1210', () => this.again(data)));
-    panel.add(this.button(110, 140, 'nueva partida', '#3a2e28', '#f4ecd8', () => this.fresh()));
+    const again = this.button(-100, 150, 'jugar otra vez', () => this.again(data));
+    // El de seguir va marcado: es lo que casi siempre se quiere.
+    again.setSelected(true);
+    panel.add(again);
+    panel.add(this.button(100, 150, 'nueva partida', () => this.fresh()));
 
     this.tweens.add({ targets: panel, alpha: 1, duration: 700, delay: 300 });
   }
 
-  private button(
-    x: number,
-    y: number,
-    label: string,
-    background: string,
-    color: string,
-    onClick: () => void,
-  ): Phaser.GameObjects.Text {
-    const button = this.add
-      .text(x, y, label, {
-        fontFamily: 'monospace',
-        fontSize: '17px',
-        color,
-        backgroundColor: background,
-        padding: { x: 14, y: 9 },
-      })
-      .setOrigin(0.5)
-      .setInteractive({ useHandCursor: true });
-    button.on('pointerdown', onClick);
-    button.on('pointerover', () => button.setScale(1.06));
-    button.on('pointerout', () => button.setScale(1));
-    return button;
+  private button(x: number, y: number, label: string, onClick: () => void): UiButton {
+    return new UiButton(this, x, y, { width: 180, height: 42, label, fontSize: 17, onClick });
   }
 
   /** Mismo mapa y misma dificultad: la semilla va en la URL y Boot la toma. */

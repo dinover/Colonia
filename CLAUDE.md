@@ -48,6 +48,7 @@ src/
   render/fx.ts          efectos: virotes, humo, temblor, partículas, texturas runtime
   render/nightSky.ts    oscuridad de noche con agujeros de luz, atardecer/amanecer
   audio/sound.ts        efectos y música sintetizados con Web Audio, sin archivos
+  ui/kit.ts             paleta, letras, Panel y UiButton comunes a las escenas
   input/AreaDrawer.ts   arrastre del rectángulo y vista previa en vivo
   sim/jobs.ts           bolsa de trabajos derivada del estado de los tiles
   sim/villagers.ts      aldeanos: máquina de estados + intención
@@ -186,7 +187,9 @@ y `turretProblem` no deja construir encima del puesto de otra.
 - **El HUD está en otra escena y recibe el puntero por su cuenta.** Un click en
   un botón del HUD también le llega a `GameScene`. Lo que lo frena es el flag
   `uiHover` del registry, que ponen los botones en `pointerover`/`pointerout`.
-  Todo botón nuevo tiene que usar `makeButton()` de `UiScene` para heredarlo.
+  Todo botón nuevo tiene que ser un `UiButton` de `ui/kit.ts` para heredarlo.
+  Ojo: si la escena se cierra con el mouse encima de un botón (EMPEZAR), nunca
+  llega el `pointerout`; `UiButton` limpia el flag al cerrarse la escena.
 - **Las piezas de `terrain-camino` se rotan**, así que no pueden traer sombreado
   direccional, y el cruce tiene que cubrir el tile entero: donde dos áreas
   quedan pegadas, toda la banda de dos tiles de ancho cae en el `default` de
@@ -297,6 +300,27 @@ comparten el silencio.
 - La mezcla se midió con un `AnalyserNode` colgado de `master` desde la
   consola: la música de oleada tiene que quedar por debajo del golpe y del
   virote, o en combate no se oye la pelea.
+- **El timbre se pidió así y no hay que volver atrás**: nada de ondas cuadradas,
+  todo pasa por el pasabajos de `AUDIO.lowpassHz` y la música de día va por la
+  reverb. La primera versión sonaba a 8 bits y cansaba en una partida larga.
+  La noche se dejó igual porque gustó.
+- La melodía del día no elige notas al azar: arma frases con `MOTIFS` en el
+  orden de `DAY_FORM`. Al azar no se recordaba nada.
+
+### Interfaz
+
+`ui/kit.ts` tiene `Panel` y `UiButton`, que usan el HUD, el título y el cartel
+final. Se dibujan con `Graphics` y, si existen las texturas `ui-panel` y
+`ui-boton`, pasan a nine-slice a escala x2 (el HUD no tiene zoom, y a x1 el
+píxel de la interfaz sería un tercio del del mapa). El arte está pedido en
+`PROMPT-ASSETS-TANDA-5.md`, con los íconos.
+
+- `UiButton` no usa `active` para "modo prendido": ese campo es de `GameObject`
+  y apagarlo frena el objeto. Es `setSelected`.
+- La posición de un botón adentro de un contenedor se saca de
+  `getWorldTransformMatrix()`; `getBounds()` daba cualquier cosa.
+- En ventanas de menos de ~1050 px el panel del centro baja abajo del de
+  recursos (`layout()`), y la barra de acciones se achica entera si no entra.
 
 ### Cómo se midió el balance
 

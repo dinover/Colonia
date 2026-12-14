@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { WAVES, type Difficulty } from '../config';
 import { Effects } from '../render/fx';
 import { randomSeedString } from '../util/rng';
+import { COLOR, FONT, Panel, textStyle, UiButton } from '../ui/kit';
 
 /**
  * Pantalla de título.
@@ -16,19 +17,11 @@ const DIFFICULTIES: Array<{ key: Difficulty; label: string }> = [
   { key: 'dificil', label: 'difícil' },
 ];
 
-const BUTTON: Phaser.Types.GameObjects.Text.TextStyle = {
-  fontFamily: 'monospace',
-  fontSize: '16px',
-  color: '#f4ecd8',
-  backgroundColor: '#3a2e28',
-  padding: { x: 12, y: 7 },
-};
-
 export class TitleScene extends Phaser.Scene {
   private seed = '';
   private difficulty: Difficulty = 'normal';
   private seedText!: Phaser.GameObjects.Text;
-  private difficultyButtons: Phaser.GameObjects.Text[] = [];
+  private difficultyButtons: Array<{ key: Difficulty; button: UiButton }> = [];
 
   constructor() {
     super('title');
@@ -65,8 +58,10 @@ export class TitleScene extends Phaser.Scene {
 
     const title = this.add
       .text(cx, height * 0.3, 'COLONIA', {
-        fontFamily: 'monospace',
-        fontSize: '84px',
+        fontFamily: FONT.display,
+        fontSize: '96px',
+        resolution: 2,
+        letterSpacing: 6,
         fontStyle: 'bold',
         color: '#f4c860',
         stroke: '#2a1408',
@@ -88,53 +83,55 @@ export class TitleScene extends Phaser.Scene {
         cx,
         height * 0.3 + 64,
         `cultivá de día · resistí de noche · aguantá ${WAVES.finalWave} oleadas`,
-        { fontFamily: 'monospace', fontSize: '16px', color: '#cbbfa8' },
+        textStyle(17, { fontFamily: FONT.display, fontStyle: 'italic', color: COLOR.muted }),
       )
       .setOrigin(0.5);
 
-    const rowY = height * 0.56;
+    // Las opciones van en un panel: sueltas sobre el fondo parecían un formulario.
+    const rowY = height * 0.58;
+    new Panel(this, cx, rowY + 30, 420, 132);
+    this.add
+      .text(cx, rowY - 20, 'DIFICULTAD', textStyle(10, { color: COLOR.muted, letterSpacing: 2 }))
+      .setOrigin(0.5);
     DIFFICULTIES.forEach((option, i) => {
-      const button = this.add
-        .text(cx + (i - 1) * 130, rowY, option.label, BUTTON)
-        .setOrigin(0.5)
-        .setInteractive({ useHandCursor: true })
-        .on('pointerdown', () => this.pickDifficulty(option.key));
-      button.setData('key', option.key);
-      this.difficultyButtons.push(button);
+      const button = new UiButton(this, cx + (i - 1) * 126, rowY + 10, {
+        width: 116,
+        height: 34,
+        label: option.label,
+        onClick: () => this.pickDifficulty(option.key),
+      });
+      this.difficultyButtons.push({ key: option.key, button });
     });
     this.pickDifficulty(this.difficulty);
 
     this.seedText = this.add
-      .text(cx - 20, rowY + 52, '', { fontFamily: 'monospace', fontSize: '14px', color: '#cbbfa8' })
+      .text(cx - 40, rowY + 62, '', textStyle(13, { color: COLOR.muted }))
       .setOrigin(0.5);
-    this.add
-      .text(cx + 130, rowY + 52, 'otra', { ...BUTTON, fontSize: '13px', padding: { x: 8, y: 4 } })
-      .setOrigin(0.5)
-      .setInteractive({ useHandCursor: true })
-      .on('pointerdown', () => this.rerollSeed());
+    new UiButton(this, cx + 130, rowY + 62, {
+      width: 64,
+      height: 26,
+      label: 'otra',
+      fontSize: 12,
+      onClick: () => this.rerollSeed(),
+    });
     this.rerollSeed(this.seed);
 
-    const start = this.add
-      .text(cx, rowY + 120, 'EMPEZAR', {
-        ...BUTTON,
-        fontSize: '26px',
-        fontStyle: 'bold',
-        color: '#1a1210',
-        backgroundColor: '#f4c860',
-        padding: { x: 28, y: 12 },
-      })
-      .setOrigin(0.5)
-      .setInteractive({ useHandCursor: true })
-      .on('pointerdown', () => this.begin())
-      .on('pointerover', () => start.setScale(1.06))
-      .on('pointerout', () => start.setScale(1));
+    const start = new UiButton(this, cx, rowY + 140, {
+      width: 240,
+      height: 52,
+      label: 'EMPEZAR',
+      fontSize: 24,
+      onClick: () => this.begin(),
+    });
+    // El botón principal va marcado en oro desde el principio: es el único camino.
+    start.setSelected(true);
 
     this.add
       .text(
         cx,
         height - 28,
         'arrastrá para crear áreas de cultivo · poné torretas · elegí cuántos hacen guardia',
-        { fontFamily: 'monospace', fontSize: '12px', color: '#8a7f75' },
+        textStyle(12, { color: COLOR.faint }),
       )
       .setOrigin(0.5);
 
@@ -143,11 +140,7 @@ export class TitleScene extends Phaser.Scene {
 
   private pickDifficulty(key: Difficulty): void {
     this.difficulty = key;
-    for (const button of this.difficultyButtons) {
-      const selected = button.getData('key') === key;
-      button.setBackgroundColor(selected ? '#8a5a30' : '#3a2e28');
-      button.setColor(selected ? '#fff4d8' : '#a89f94');
-    }
+    for (const option of this.difficultyButtons) option.button.setSelected(option.key === key);
   }
 
   private rerollSeed(seed = randomSeedString()): void {

@@ -172,7 +172,8 @@ export class GameScene extends Phaser.Scene {
     this.scene.launch('ui', { seed });
     const ui = this.scene.get('ui').events;
     ui.on('comprar-aldeano', () => this.buyVillager());
-    ui.on('cambiar-guardias', () => this.cycleGuards());
+    ui.on('mas-guardias', () => this.adjustGuards(1));
+    ui.on('menos-guardias', () => this.adjustGuards(-1));
     ui.on('borrar-area', () => this.toggleMode('borrar'));
     ui.on('poner-torreta', () => this.toggleMode('torreta'));
   }
@@ -760,17 +761,17 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * Sube en uno la cantidad de guardias y vuelve a cero al pasarse.
-   *
-   * Un solo botón alcanza mientras no haya oleadas: lo único que cambia hoy es
-   * quién se queda afuera de noche en vez de meterse en la cabaña.
+   * Uno más o uno menos de guardia. No da la vuelta: en el tope el botón
+   * simplemente no hace nada, y el error lo dice.
    */
-  private cycleGuards(): void {
-    const next = this.villagers.guardCount >= this.villagers.count
-      ? 0
-      : this.villagers.guardCount + 1;
-    this.villagers.setGuardCount(next);
-    this.ui()?.flash(`guardias de noche: ${this.villagers.guardCount}`);
+  private adjustGuards(delta: number): void {
+    const before = this.villagers.guardCount;
+    this.villagers.setGuardCount(before + delta);
+    if (this.villagers.guardCount === before) {
+      this.audio?.play('error');
+      return;
+    }
+    this.ui()?.setGuards(this.villagers.guardCount, this.villagers.count);
   }
 
   /** Pinta los tiles de cultivo que cambiaron de etapa. */
@@ -833,7 +834,7 @@ export class GameScene extends Phaser.Scene {
       food: Math.floor(this.colony.food),
       day: this.colony.day,
     });
-    ui.setPhase(this.colony.phase, this.jobs.pendingCount);
+    ui.setPhase(this.colony.phase, this.jobs.pendingCount, this.colony.phaseProgress);
     ui.setCanBuy(this.colony.canBuyVillager());
     ui.setGuards(this.villagers.guardCount, this.villagers.count);
     const nightsToWave = EnemyManager.nightsUntilWave(this.colony.day);
