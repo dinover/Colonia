@@ -4,7 +4,7 @@ Gestor de colonia top-down en pixelart. Phaser 3 + TypeScript + Vite.
 
 ## Jugar
 
-En el navegador, sin instalar nada: **https://dinover.github.io/Colonia/**
+En el navegador, sin instalar nada: **https://colonia.leinonair.com**
 
 La partida se guarda en el navegador de cada uno. Se publica sola con cada
 push a `main` (`.github/workflows/pages.yml`).

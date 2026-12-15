@@ -13,8 +13,11 @@ npm run build    # tsc --noEmit && vite build, es el chequeo que tiene que pasar
 ```
 
 **Publicación:** cada push a `main` corre `.github/workflows/pages.yml`, que
-hace el build y lo publica en https://dinover.github.io/Colonia/. Es estático,
-no hay servidor. Si el build falla en CI no se publica nada y queda la versión
+hace el build y lo publica en GitHub Pages, que se sirve en
+https://colonia.leinonair.com (un CNAME de `colonia` a `dinover.github.io`
+en el DNS de Namecheap). Es estático, no hay servidor. **No agregar un archivo
+`CNAME`**: publicando con Actions, GitHub lo ignora; el dominio se configura
+en Settings → Pages. Si el build falla en CI no se publica nada y queda la versión
 anterior. Cambiar la dirección pierde las partidas guardadas de los jugadores
 (el `localStorage` es por dominio).
 
