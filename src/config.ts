@@ -52,19 +52,31 @@ export const PROP_DENSITY: Record<Biome, number> = {
  */
 export const TILES_PER_VILLAGER = 6;
 
-/** Áreas de cultivo que el jugador dibuja sobre la grilla. TUNE */
+/** Campos de cultivo que el jugador marca sobre la grilla. TUNE */
 export const AREA = {
-  /** Tiles encerrados mínimos: menos que esto no es un área, es un garabato. */
-  minInterior: 1,
-  /** Tope de tiles (borde + interior) por área, para acotar el flood fill. */
+  /** Tope de tiles por campo: lo que pasa de esto no hay aldea que lo trabaje. */
   maxTiles: 900,
 };
+
+/** Caminos que traza el jugador. TUNE */
+export const ROAD = {
+  /** Tope de tiles por trazo; más largo se arma con varios. */
+  maxTiles: 200,
+};
+
+/**
+ * Prioridad de arranque de cada trabajo: 1 es lo primero, 3 lo que hacen si
+ * no hay otra cosa. El jugador la cambia en el panel de prioridades. Así
+ * arrancada se comporta casi como antes del panel: cosechar primero (la comida
+ * es la vida), después limpiar y arar, y al final sembrar.
+ */
+export const JOB_PRIORITY = { clear: 2, till: 2, plant: 3, harvest: 1 } as const;
 
 /** Aldeanos. TUNE */
 export const VILLAGER = {
   /** Velocidad al caminar, en tiles por segundo. */
   speed: 2.4,
-  /** Multiplicador de velocidad sobre camino: por algo se pavimenta el borde. */
+  /** Multiplicador de velocidad sobre camino: es lo que justifica trazarlos. */
   roadSpeed: 1.6,
   /** Costo de sumar uno nuevo. */
   cost: 60,
@@ -123,6 +135,29 @@ export const HARVEST = {
   money: 2,
 };
 
+/**
+ * Estado de la despensa, en días de comida. TUNE
+ *
+ * Se mide como (guardado + lo cosechado en el último día) / lo que come la
+ * aldea por día. Por debajo de `lowDays` es poco; desde `fullDays`, y si
+ * además se cosecha al menos lo que se come, la despensa está llena.
+ */
+export const FOOD_STATUS = {
+  lowDays: 2,
+  fullDays: 5,
+};
+
+/**
+ * Gente que llega sola cuando la despensa está llena. TUNE
+ *
+ * Uno por amanecer como mucho, y la despensa paga su llegada: así la comida
+ * que sobra se convierte en aldea en vez de acumularse, y el estado vuelve a
+ * bajar solo si se crece más rápido de lo que se cosecha.
+ */
+export const ARRIVAL = {
+  foodCost: 40,
+};
+
 /** Etapas del tile de cultivo, en el orden en que avanzan. */
 export const CROP = {
   none: 0,
@@ -161,6 +196,18 @@ export const TURRET = {
   fireSeconds: 1.5,
   /** Lado del footprint, en tiles. Ver building-turret en el manifest. */
   footprint: 2,
+};
+
+/**
+ * Descanso de los guardias. TUNE
+ *
+ * El que hizo la guardia de noche se pasa el día siguiente en la cabaña: no
+ * trabaja el campo. Es lo que hace que la guardia cueste algo y que haya que
+ * rotarla. Adentro se cura de a poco; `healDays` es cuánto tarda en volver a
+ * estar entero alguien que llegó con la vida en cero (sin caer herido).
+ */
+export const REST = {
+  healDays: 1,
 };
 
 /** Combate: el aldeano pega 1.5x lo que pega el enemigo. TUNE */
@@ -285,3 +332,160 @@ export const AUDIO = {
 
 export const STARTING_VILLAGERS = 2;
 export const STARTING_MONEY = 50;
+
+/**
+ * Guardado en el navegador. Una sola partida por navegador, en localStorage.
+ * Si cambia la forma de lo que se guarda, subir `version`: las partidas viejas
+ * se descartan en vez de cargarse a medias.
+ */
+export const SAVE = {
+  key: 'colonia.partida',
+  version: 2,
+};
+
+/**
+ * Vida de los aldeanos (ver `PLAN-VIDA-ALDEANOS.md`). TUNE
+ *
+ * Es un experimento: nada de esto cambia la simulación. Los números solo
+ * deciden qué historias salen y cada cuánto se ven. `enabled` en false apaga
+ * todo, y así se puede comparar una partida con y sin.
+ */
+export const SOCIAL = {
+  enabled: true,
+  /** Recuerdos por aldeano: se quedan los de más peso. */
+  maxMemories: 12,
+  /** Un recuerdo de peso hasta `smallWeight` se olvida pasados estos días. */
+  forgetDays: 6,
+  smallWeight: 3,
+  /** Cuánto pesa en el ánimo un recuerdo de ayer comparado con uno de hoy. */
+  moodDecay: 0.75,
+  /** Ánimo que suma cada amigo vivo (hasta `moodFriendsCap` amigos), y la pareja. */
+  moodPerFriend: 4,
+  moodFriendsCap: 3,
+  moodPartner: 10,
+  /** Un cambio de ánimo de un día para el otro desde este tamaño se nota (globito). */
+  moodSwing: 25,
+  /** Umbrales de la relación, de -100 a 100. */
+  friendAt: 40,
+  rivalAt: -35,
+  peaceAt: -15,
+  /**
+   * Afinidad de cada par, que se tira al conocerse: multiplica lo bueno que
+   * viven juntos. Por debajo de cero son incompatibles, pero eso solo pesa
+   * con la comida corta: ahí compartir la ronda o el campo los aleja. Con la
+   * despensa bien, dos incompatibles simplemente no se hacen amigos.
+   */
+  affinityMin: -1,
+  affinityMax: 1.5,
+  /** Hace falta este puntaje y estos días seguidos así para poder juntarse. */
+  coupleAt: 75,
+  coupleDays: 3,
+  coupleChance: 0.35,
+  /** Una pareja de estos días, con la despensa llena, puede esperar un hijo. */
+  childAfterDays: 4,
+  childChance: 0.25,
+  /**
+   * Cuánto mueve la relación cada cosa vivida juntos. Lo bueno se multiplica
+   * por la afinidad del par y por `food.bond`: con los mismos días vividos,
+   * unos se hacen amigos y otros, si la comida no alcanza, no se soportan.
+   */
+  gain: {
+    guardia: 4,
+    pelea: 6,
+    campo: 2,
+    gratitud: 12,
+    culpa: -14,
+    hambre: -10,
+    discusion: -6,
+  },
+  /**
+   * La despensa marca el clima de la aldea. Con poca comida lo compartido une
+   * menos, aparecen roces y peleas por las raciones, y de ahí salen las
+   * rivalidades. Con la despensa llena se llevan mejor, los rivales se van
+   * ablandando y andan contentos, aunque igual les pasen cosas.
+   */
+  food: {
+    /** Multiplica lo bueno que vivieron juntos ese día (la ronda, el campo, la pelea). */
+    bond: { hambre: 0.25, poco: 0.6, bien: 1, lleno: 1.4 },
+    /** Chance por par de que los que compartieron el día terminen con un roce. */
+    friction: { hambre: 0.3, poco: 0.12, bien: 0, lleno: 0 },
+    frictionLoss: -8,
+    /** Chance de una pelea por la comida en el amanecer, entre dos de la aldea. */
+    quarrel: { hambre: 1, poco: 0.4, bien: 0, lleno: 0 },
+    /** Multiplica la chance de que dos rivales discutan. */
+    argue: { hambre: 1.6, poco: 1.3, bien: 1, lleno: 0.3 },
+    /**
+     * Cuánto se acerca a cero por día una relación mala: unos puntos fijos más
+     * una parte de lo que falta, así un rencor grande también se pasa.
+     */
+    mend: { hambre: 0, poco: 0, bien: 1, lleno: 3 },
+    mendShare: { hambre: 0, poco: 0, bien: 0.02, lleno: 0.08 },
+    /** Ánimo de todos según la despensa, aparte de los recuerdos. */
+    mood: { hambre: -10, poco: -6, bien: 0, lleno: 10 },
+  },
+  /** Cuando alguien cae herido, chance de que culpe al que tenía cerca en vez de agradecerle. */
+  blameChance: 0.3,
+  /** Dos que no se soportan y coincidieron en el día: chance de que discutan. */
+  argueChance: 0.5,
+  /** Como mucho un comentario sobre lo que hace el jugador cada tantos días. */
+  commentCooldownDays: 1,
+  /** Como mucho un globito cada tantos segundos en toda la aldea. */
+  bubbleSeconds: 40,
+  bubbleShowSeconds: 3,
+  /** Entradas que guarda el registro de la aldea. */
+  logSize: 60,
+};
+
+/** Nombres de los aldeanos, con su género para conjugar "herido" o "herida". */
+export const VILLAGER_NAMES: ReadonlyArray<{ name: string; g: 'f' | 'm' }> = [
+  { name: 'Tomasa', g: 'f' }, { name: 'Ciro', g: 'm' }, { name: 'Ana', g: 'f' }, { name: 'Bruno', g: 'm' },
+  { name: 'Elvira', g: 'f' }, { name: 'Anselmo', g: 'm' }, { name: 'Rosario', g: 'f' }, { name: 'Fermín', g: 'm' },
+  { name: 'Juana', g: 'f' }, { name: 'Eusebio', g: 'm' }, { name: 'Dolores', g: 'f' }, { name: 'Ramiro', g: 'm' },
+  { name: 'Inés', g: 'f' }, { name: 'Teodoro', g: 'm' }, { name: 'Clara', g: 'f' }, { name: 'Baltasar', g: 'm' },
+  { name: 'Josefa', g: 'f' }, { name: 'Lisandro', g: 'm' }, { name: 'Amalia', g: 'f' }, { name: 'Benito', g: 'm' },
+  { name: 'Pilar', g: 'f' }, { name: 'Crisanto', g: 'm' }, { name: 'Remedios', g: 'f' }, { name: 'Gregorio', g: 'm' },
+  { name: 'Luisa', g: 'f' }, { name: 'Nicanor', g: 'm' }, { name: 'Mercedes', g: 'f' }, { name: 'Aurelio', g: 'm' },
+  { name: 'Catalina', g: 'f' }, { name: 'Simón', g: 'm' }, { name: 'Felisa', g: 'f' }, { name: 'Damián', g: 'm' },
+  { name: 'Herminia', g: 'f' }, { name: 'Ulises', g: 'm' }, { name: 'Paulina', g: 'f' }, { name: 'Evaristo', g: 'm' },
+  { name: 'Consuelo', g: 'f' }, { name: 'Hilario', g: 'm' }, { name: 'Delfina', g: 'f' }, { name: 'Leandro', g: 'm' },
+  { name: 'Aurora', g: 'f' }, { name: 'Matías', g: 'm' }, { name: 'Celestina', g: 'f' }, { name: 'Prudencio', g: 'm' },
+  { name: 'Eulalia', g: 'f' }, { name: 'Ignacio', g: 'm' }, { name: 'Rufina', g: 'f' }, { name: 'Bartolo', g: 'm' },
+  { name: 'Natalia', g: 'f' }, { name: 'Severino', g: 'm' }, { name: 'Engracia', g: 'f' }, { name: 'Melchor', g: 'm' },
+  { name: 'Victoria', g: 'f' }, { name: 'Abundio', g: 'm' }, { name: 'Socorro', g: 'f' }, { name: 'Faustino', g: 'm' },
+  { name: 'Lucía', g: 'f' }, { name: 'Gaspar', g: 'm' }, { name: 'Brígida', g: 'f' }, { name: 'Casimiro', g: 'm' },
+  { name: 'Olga', g: 'f' }, { name: 'Ruperto', g: 'm' }, { name: 'Trinidad', g: 'f' }, { name: 'Valentín', g: 'm' },
+  { name: 'Úrsula', g: 'f' }, { name: 'Zenón', g: 'm' }, { name: 'Genoveva', g: 'f' }, { name: 'Marcial', g: 'm' },
+  { name: 'Petrona', g: 'f' }, { name: 'Indalecio', g: 'm' }, { name: 'Leonor', g: 'f' }, { name: 'Onofre', g: 'm' },
+  { name: 'Graciela', g: 'f' }, { name: 'Celedonio', g: 'm' }, { name: 'Carmela', g: 'f' }, { name: 'Wenceslao', g: 'm' },
+];
+
+/**
+ * Lo que dicen los aldeanos de una decisión del jugador. `good` con buen
+ * ánimo, `bad` con malo. Son solo las decisiones grandes, nunca cada click.
+ */
+export const COMMENTS: Record<string, { good: string[]; bad: string[] }> = {
+  torreta: {
+    good: ['Ahora sí dormimos tranquilos.', 'Linda torre. Que vengan.'],
+    bad: ['Otra torre, ¿y quién la cuida?', 'La piedra no come, nosotros sí.'],
+  },
+  campoNuevo: {
+    good: ['Más tierra, más pan.', 'Ese campo pinta bien.'],
+    bad: ['¿Y quién va a arar todo eso?', 'Más surcos para la misma espalda.'],
+  },
+  campoBorrado: {
+    good: ['Bueno, ya habrá otra cosecha.'],
+    bad: ['¡Con todo el trigo adentro!', 'Tanto trabajo para nada.'],
+  },
+  guardiaSube: {
+    good: ['Más antorchas esta noche, mejor.', 'Que no nos agarren solos.'],
+    bad: ['Otra noche sin dormir...', 'Mañana no hay quien levante una azada.'],
+  },
+  guardiaBaja: {
+    good: ['Menos ronda, más sueño.'],
+    bad: ['¿Tan pocos, con lo que viene?', 'Esta noche no la cuento.'],
+  },
+  llegada: {
+    good: ['¡Una cara nueva!', 'Uno más a la mesa, bienvenido sea.'],
+    bad: ['Otra boca más...', 'A ver cuánto aguanta.'],
+  },
+};

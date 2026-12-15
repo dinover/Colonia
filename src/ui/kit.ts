@@ -56,6 +56,58 @@ export function textStyle(
   };
 }
 
+/** Cuadros de `ui-iconos.png`, en el orden del pedido de la tanda 5. */
+export const ICON = {
+  oro: 0,
+  aldeanos: 1,
+  comida: 2,
+  dia: 3,
+  noche: 4,
+  cabana: 5,
+  oleada: 6,
+  guardia: 7,
+  torreta: 8,
+  borrar: 9,
+  sonido: 10,
+  mudo: 11,
+} as const;
+
+/** Lado de un ícono en pantalla: 16 px de textura a la escala de la interfaz. */
+export const ICON_SIZE = 32;
+
+/**
+ * Un ícono que no está en `ui-iconos`: el cuadro número `frame` de una tira
+ * horizontal de cuadros de 16 px. El camino usa su propio tile, que se
+ * reconoce mejor que cualquier dibujo.
+ */
+export interface IconRef {
+  key: string;
+  frame: number;
+}
+
+/**
+ * Un ícono a la escala de la interfaz, o null si el arte no está: quien lo usa
+ * tiene que verse bien sin él, porque sin la tanda 5 el juego igual arranca.
+ */
+export function iconImage(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  icon: number | IconRef,
+): Phaser.GameObjects.Image | null {
+  if (typeof icon === 'number') {
+    if (!scene.textures.exists('ui-iconos')) return null;
+    return scene.add.image(x, y, 'ui-iconos', icon).setScale(ICON_SIZE / 16);
+  }
+  if (!scene.textures.exists(icon.key)) return null;
+  // Las hojas de terreno se cargan como imagen entera (las corta `Tileset`), así
+  // que el cuadro se agrega acá la primera vez que alguien lo pide.
+  const texture = scene.textures.get(icon.key);
+  const name = `icono-${icon.frame}`;
+  if (!texture.has(name)) texture.add(name, 0, icon.frame * 16, 0, 16, 16);
+  return scene.add.image(x, y, icon.key, name).setScale(ICON_SIZE / 16);
+}
+
 export type PanelKind = 'panel' | 'boton' | 'boton-hover' | 'boton-activo' | 'boton-apagado';
 
 /** Cómo se pinta cada variante cuando no hay textura. */
@@ -197,6 +249,8 @@ export interface ButtonOptions {
   hotkey?: string;
   /** Lo que aparece al pasar el mouse. */
   tooltip?: string;
+  /** Cuadro de `ui-iconos`, o de otra hoja. Sin `label`, el botón es solo el ícono. */
+  icon?: number | IconRef;
   fontSize?: number;
   onClick: () => void;
 }
@@ -212,6 +266,7 @@ export class UiButton extends Phaser.GameObjects.Container {
   private readonly labelText: Phaser.GameObjects.Text;
   private readonly detailText: Phaser.GameObjects.Text | null = null;
   private readonly keyText: Phaser.GameObjects.Text | null = null;
+  private readonly iconImage: Phaser.GameObjects.Image | null = null;
   private readonly options: ButtonOptions;
   private hovered = false;
   // No se llama `active`: ese campo es de GameObject y apagarlo frena el objeto.
@@ -229,9 +284,17 @@ export class UiButton extends Phaser.GameObjects.Container {
     this.bg = new Panel(scene, 0, 0, width, height, 'boton');
     this.add(this.bg);
 
+    // El ícono va a la izquierda y corre el texto; si no hay texto, va centrado.
+    if (options.icon !== undefined) {
+      const alone = options.label === '';
+      this.iconImage = iconImage(scene, alone ? 0 : -width / 2 + 4 + ICON_SIZE / 2, 0, options.icon);
+      if (this.iconImage) this.add(this.iconImage);
+    }
+    const indent = this.iconImage && options.label !== '' ? ICON_SIZE + 4 : 0;
+
     const hasDetail = options.detail !== undefined;
     this.labelText = scene.add
-      .text(hasDetail ? -width / 2 + 12 : 0, 0, options.label, textStyle(size, { fontStyle: 'bold' }))
+      .text(hasDetail ? -width / 2 + 12 + indent : indent / 2, 0, options.label, textStyle(size, { fontStyle: 'bold' }))
       .setOrigin(hasDetail ? 0 : 0.5, 0.5)
       .setShadow(0, 1, '#000000', 0, false, true);
     this.add(this.labelText);
@@ -288,6 +351,11 @@ export class UiButton extends Phaser.GameObjects.Container {
     this.options.onClick();
   }
 
+  setIcon(frame: number): this {
+    this.iconImage?.setFrame(frame);
+    return this;
+  }
+
   setLabel(label: string): this {
     this.labelText.setText(label);
     return this;
@@ -327,5 +395,6 @@ export class UiButton extends Phaser.GameObjects.Container {
     this.bg.setKind(kind);
     this.labelText.setColor(this.disabled ? COLOR.faint : this.selected ? COLOR.gold : COLOR.ink);
     this.detailText?.setColor(this.disabled ? COLOR.faint : COLOR.gold);
+    this.iconImage?.setAlpha(this.disabled ? 0.45 : 1);
   }
 }

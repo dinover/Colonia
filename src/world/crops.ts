@@ -54,6 +54,30 @@ export class CropField {
     this.dirty.add(tile);
   }
 
+  /** Ternas planas de tile, etapa y décimas de segundo, para el guardado. */
+  toSave(): number[] {
+    const out: number[] = [];
+    this.stage.forEach((stage, tile) => {
+      if (stage !== CROP.none) out.push(tile, stage, Math.round(this.progress[tile] * 10));
+    });
+    return out;
+  }
+
+  /** Vuelve a poner el trigo como estaba. El ritmo de crecimiento se recalcula. */
+  restore(saved: number[]): void {
+    for (let i = 0; i + 2 < saved.length; i += 3) {
+      const tile = saved[i];
+      const stage = saved[i + 1];
+      this.stage[tile] = stage;
+      this.progress[tile] = saved[i + 2] / 10;
+      if (stage >= CROP.planted && stage < CROP.mature) {
+        this.rate[tile] = this.growthRate(tile);
+        this.growing.add(tile);
+      }
+      this.dirty.add(tile);
+    }
+  }
+
   /** Devuelve el tile a terreno sin trabajar. */
   reset(tile: number): void {
     this.stage[tile] = CROP.none;

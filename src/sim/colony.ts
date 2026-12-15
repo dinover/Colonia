@@ -9,6 +9,7 @@
 import {
   DAY_CYCLE,
   FOOD,
+  FOOD_STATUS,
   HUNGER,
   STARTING_FOOD,
   STARTING_MONEY,
@@ -17,6 +18,35 @@ import {
 } from '../config';
 
 export type Phase = 'dia' | 'noche';
+
+/**
+ * Cómo está la despensa: `hambre` es que ya no hay y se muere gente, `poco`
+ * que se viene el hambre, `bien` que alcanza y `lleno` que sobra, que es
+ * cuando llega gente nueva.
+ */
+export type FoodStatus = 'hambre' | 'poco' | 'bien' | 'lleno';
+
+/** Lo que se guarda del reloj y de la despensa. */
+export interface ColonySave {
+  money: number;
+  food: number;
+  day: number;
+  phase: Phase;
+  phaseElapsed: number;
+  starveElapsed: number;
+  harvestedToday: number;
+  harvestedYesterday: number;
+}
+
+export interface FoodReport {
+  status: FoodStatus;
+  /** Para cuántos días alcanza, contando lo que se cosecha en un día. */
+  days: number;
+  /** Lo cosechado en el último día. */
+  production: number;
+  /** Lo que come la aldea por día. */
+  consumption: number;
+}
 
 export interface ColonyHooks {
   /** Cuántos aldeanos hay ahora mismo. */
@@ -40,6 +70,10 @@ export class Colony {
   private phaseElapsed = 0;
   /** Segundos acumulados sin comida, para espaciar las muertes por hambre. */
   private starveElapsed = 0;
+  /** Comida cosechada desde el último amanecer. */
+  private harvestedToday = 0;
+  /** Comida cosechada el día anterior completo. */
+  private harvestedYesterday = 0;
 
   constructor(difficulty: Difficulty = 'normal') {
     this.difficulty = difficulty;
@@ -72,6 +106,55 @@ export class Colony {
     return true;
   }
 
+  toSave(): ColonySave {
+    return {
+      money: this.money,
+      food: this.food,
+      day: this.day,
+      phase: this.phase,
+      phaseElapsed: this.phaseElapsed,
+      starveElapsed: this.starveElapsed,
+      harvestedToday: this.harvestedToday,
+      harvestedYesterday: this.harvestedYesterday,
+    };
+  }
+
+  restore(save: ColonySave): void {
+    this.money = save.money;
+    this.food = save.food;
+    this.day = save.day;
+    this.phase = save.phase;
+    this.phaseElapsed = save.phaseElapsed;
+    this.starveElapsed = save.starveElapsed;
+    this.harvestedToday = save.harvestedToday;
+    this.harvestedYesterday = save.harvestedYesterday;
+  }
+
+  /** Entra comida de una cosecha. Se anota para medir cuánto produce la aldea. */
+  addFood(amount: number): void {
+    this.food += amount;
+    this.harvestedToday += amount;
+  }
+
+  /**
+   * Estado de la despensa.
+   *
+   * La producción es la del último día entero, o la de hoy si ya la superó:
+   * con solo la de ayer, el primer día de cosecha seguía diciendo que no se
+   * produce nada hasta el amanecer.
+   */
+  foodReport(population: number): FoodReport {
+    const production = Math.max(this.harvestedYesterday, this.harvestedToday);
+    const consumption = population * FOOD.perVillagerPerDay;
+    const days = consumption > 0 ? (this.food + production) / consumption : Infinity;
+
+    let status: FoodStatus = 'bien';
+    if (this.food <= 0 && population > 0) status = 'hambre';
+    else if (days < FOOD_STATUS.lowDays) status = 'poco';
+    else if (days >= FOOD_STATUS.fullDays && production >= consumption && population > 0) status = 'lleno';
+    return { status, days, production, consumption };
+  }
+
   update(deltaSeconds: number, hooks: ColonyHooks): void {
     this.advanceClock(deltaSeconds, hooks);
     this.applyHunger(deltaSeconds, hooks);
@@ -94,6 +177,8 @@ export class Colony {
     this.phase = 'dia';
     this.day++;
     this.food = Math.max(0, this.food - hooks.population() * FOOD.perVillagerPerDay);
+    this.harvestedYesterday = this.harvestedToday;
+    this.harvestedToday = 0;
     hooks.onNewDay(this.day);
   }
 

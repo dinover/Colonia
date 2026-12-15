@@ -3,13 +3,13 @@
  *
  * No hay una IA por aldeano decidiendo qué hacer: el trabajo lo define el
  * estado del tile, y los aldeanos se sirven del que tengan más cerca. Cada tile
- * del interior de un área pide una sola cosa por vez, y al terminarla se vuelve
+ * de un campo pide una sola cosa por vez, y al terminarla se vuelve
  * a preguntar qué necesita ahora (limpiar deja el tile listo para arar, arar
  * para sembrar, y así). Eso mantiene el sistema sin estado propio que se pueda
  * desincronizar del mundo.
  */
 
-import { CROP, PROP_STATS, VILLAGER } from '../config';
+import { CROP, JOB_PRIORITY, PROP_STATS, VILLAGER } from '../config';
 import type { CropField } from '../world/crops';
 import { PROP, type World } from '../world/worldgen';
 import { tileX, tileY, type Area } from '../world/areas';
@@ -21,13 +21,11 @@ export interface Job {
   kind: JobKind;
 }
 
-/** Cuanto más bajo, antes se atiende. Cosechar primero: la comida es la vida. */
-const PRIORITY: Record<JobKind, number> = {
-  harvest: 0,
-  clear: 1,
-  till: 2,
-  plant: 3,
-};
+/** Los trabajos en el orden en que le pasan a un tile, que es como los muestra el panel. */
+export const JOB_KINDS: readonly JobKind[] = ['clear', 'till', 'plant', 'harvest'];
+
+/** Niveles de prioridad: 1 es lo primero, 3 lo que se hace si no hay otra cosa. */
+export const PRIORITY_LEVELS = [1, 2, 3] as const;
 
 const propKindOf = (prop: number): 'weed' | 'tree' | 'rock' | null => {
   if (prop === PROP.weed) return 'weed';
@@ -44,8 +42,10 @@ export class JobBoard {
   private readonly pending = new Map<number, JobKind>();
   /** Tiles que ya tiene tomados algún aldeano. */
   private readonly claimed = new Set<number>();
-  /** Tiles del interior de todas las áreas: el universo de tiles trabajables. */
+  /** Tiles de todos los campos: el universo de tiles trabajables. */
   private readonly workable = new Set<number>();
+  /** Prioridad de cada trabajo, la que elige el jugador. */
+  private readonly priority: Record<JobKind, number> = { ...JOB_PRIORITY };
 
   constructor(world: World, crops: CropField) {
     this.world = world;
@@ -56,9 +56,28 @@ export class JobBoard {
     return this.pending.size;
   }
 
-  /** Suma el interior de un área recién creada. El borde es camino, no se trabaja. */
+  priorityOf(kind: JobKind): number {
+    return this.priority[kind];
+  }
+
+  /**
+   * Cambia la prioridad de un trabajo. Lo que ya está tomado se termina: solo
+   * cambia qué se elige de acá en más, que es lo que se espera de un plan.
+   */
+  setPriority(kind: JobKind, level: number): void {
+    this.priority[kind] = level;
+  }
+
+  /** Trabajos sin tomar de cada tipo, para mostrar cuánto espera cada cosa. */
+  pendingByKind(): Record<JobKind, number> {
+    const counts: Record<JobKind, number> = { clear: 0, till: 0, plant: 0, harvest: 0 };
+    for (const kind of this.pending.values()) counts[kind]++;
+    return counts;
+  }
+
+  /** Suma los tiles de un campo recién creado. */
   addArea(area: Area): void {
-    for (const tile of area.interior) {
+    for (const tile of area.tiles) {
       this.workable.add(tile);
       this.refresh(tile);
     }
@@ -66,7 +85,7 @@ export class JobBoard {
 
   /** Saca de circulación el trabajo de un área que se borró. */
   removeArea(area: Area): void {
-    for (const tile of area.interior) {
+    for (const tile of area.tiles) {
       this.workable.delete(tile);
       this.pending.delete(tile);
       this.claimed.delete(tile);
@@ -115,9 +134,10 @@ export class JobBoard {
 
     for (const [tile, kind] of this.pending) {
       const distance = Math.abs(tileX(tile) - fx) + Math.abs(tileY(tile) - fy);
-      // La prioridad pesa mucho más que la distancia, pero la distancia sigue
-      // desempatando entre trabajos del mismo tipo.
-      const score = PRIORITY[kind] * 10000 + distance;
+      // La prioridad pesa mucho más que la distancia: un 3 se toma solo si no
+      // queda ningún 1 ni 2 sin tomar. Entre iguales gana el más cercano, así
+      // que dos trabajos con el mismo número se reparten por cercanía.
+      const score = this.priority[kind] * 10000 + distance;
       if (score >= bestScore) continue;
       bestScore = score;
       best = { tile, kind };

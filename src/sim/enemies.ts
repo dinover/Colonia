@@ -42,6 +42,14 @@ export interface EnemyContext {
   onCabinHit: (boss: boolean) => void;
 }
 
+/** Lo que se guarda de un enemigo: dónde está, cuánta vida le queda y si es el jefe. */
+export interface EnemySave {
+  x: number;
+  y: number;
+  hp: number;
+  boss: boolean;
+}
+
 class Enemy implements Target {
   private readonly sprite: Phaser.GameObjects.Sprite;
   private readonly bar: HealthBar;
@@ -100,6 +108,16 @@ class Enemy implements Target {
     if (this.hp <= 0) return;
     this.hp -= amount;
     flashHit(this.sprite, this.boss ? 0xc8506a : undefined);
+  }
+
+  toSave(): EnemySave {
+    return { x: Math.round(this.sprite.x), y: Math.round(this.sprite.y), hp: this.hp, boss: this.boss };
+  }
+
+  /** Lo deja donde y como estaba en la partida guardada. */
+  place(x: number, y: number, hp: number): void {
+    this.sprite.setPosition(x, y);
+    this.hp = hp;
   }
 
   /** ¿Cayó peleando? Los que se retiran al amanecer no cuentan como abatidos. */
@@ -319,6 +337,21 @@ export class EnemyManager {
 
     if (spawned > 0) this.lastWaveNight = night;
     return spawned;
+  }
+
+  toSave(): EnemySave[] {
+    return this.enemies.filter((enemy) => !enemy.gone).map((enemy) => enemy.toSave());
+  }
+
+  /** Devuelve al mapa a los que estaban en pie al guardar, a mitad de la noche. */
+  restore(saves: EnemySave[], lastWave: number): void {
+    for (const save of saves) {
+      const tile = idx(Math.floor(save.x / TILE), Math.floor(save.y / TILE));
+      const enemy = new Enemy(this.scene, tile, save.boss);
+      enemy.place(save.x, save.y, save.hp);
+      this.enemies.push(enemy);
+    }
+    this.lastWaveNight = lastWave;
   }
 
   /** Al amanecer los que sobrevivieron se retiran. */

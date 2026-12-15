@@ -2,6 +2,13 @@
 
 Gestor de colonia top-down en pixelart. Phaser 3 + TypeScript + Vite.
 
+## Jugar
+
+En el navegador, sin instalar nada: **https://dinover.github.io/Colonia/**
+
+La partida se guarda en el navegador de cada uno. Se publica sola con cada
+push a `main` (`.github/workflows/pages.yml`).
+
 ## Correr
 
 ```
@@ -10,43 +17,84 @@ npm run dev
 ```
 
 Abre en `http://localhost:5178`, en la pantalla de título: ahí se elige la
-dificultad y la semilla. Con `?seed=DEMO-0001` en la URL se saltea el título y
-se juega directo ese mapa (`&dif=facil|normal|dificil` para la dificultad).
+dificultad y la semilla, o se sigue la partida guardada con *Continuar*. Con
+`?seed=DEMO-0001` en la URL se saltea el título y se juega directo ese mapa
+(`&dif=facil|normal|dificil` para la dificultad).
 
 ## Controles
 
-- **Botón izquierdo**: arrastrar de una esquina a la otra para crear un área de
-  cultivo (mínimo 3x3). La vista previa se pinta verde si el área es válida y
-  roja si no
+- **Botón izquierdo**: con *Cultivo* (`A`), arrastrar de una esquina a la otra
+  para marcar un campo; con *Camino* (`R`), arrastrar de un punto a otro para
+  trazar un camino, que dobla una sola vez hacia donde arrancó el arrastre. La
+  vista previa se pinta verde si sirve y roja si no
 - **Botón derecho**: arrastrar para mover el mapa
 - **Rueda**: zoom
-- `ESC`: cancelar lo que se está dibujando o volver al modo normal
+- `ESC`: cancelar lo que se está dibujando o volver al modo normal; si no hay
+  nada que cancelar, abre la pausa
+- Botón `II` arriba a la derecha: pausa, con *Guardar*, *Guardar y salir* y
+  *Salir sin guardar*
 - `M` o el botón de arriba a la derecha: silenciar el juego (queda guardado)
-- Barra de acciones abajo al centro: torreta (`T`), borrar un área (`B`),
-  guardias de noche con `−` y `+` (también con las teclas) y comprar aldeano
-  (`C`). Los de torreta y borrar son modos: mientras están activos el botón
-  izquierdo hace eso en vez de dibujar áreas. Pasando el mouse por un botón
-  aparece qué hace
+- `P` o el botón *Prioridades* a la izquierda: despliega el panel de
+  prioridades de trabajo
+- `L` o el botón *Registro* a la derecha: lo que fue pasando en la aldea. El
+  botón marca un punto si hay algo nuevo
+- Click sobre un aldeano (con *Cultivo*): su ficha, con nombre, ánimo, amigos
+  y lo que más recuerda. Se cierra con la cruz o con `ESC
+- Barra de acciones abajo al centro: cultivo (`A`), camino (`R`), torreta
+  (`T`), borrar (`B`), guardias de noche con `−` y `+` (también con las teclas)
+  y comprar aldeano (`C`). Los primeros cuatro son modos: dicen qué hace el
+  botón izquierdo, y volver a apretar uno vuelve a cultivo. Pasando el mouse
+  por un botón aparece qué hace
 
 ## Cómo se juega
 
-Se dibuja un área de cultivo y los aldeanos se ocupan solos: limpian los props
-que haya adentro (eso da dinero), aran, siembran y cosechan. Cada cosecha se
-reparte entre comida para la aldea y plata de la venta. El borde del área se
-pavimenta y el camino los hace caminar más rápido.
+Se marca un campo y los aldeanos se ocupan solos: limpian los props que haya
+adentro (eso da dinero), aran, siembran y cosechan. Cada cosecha se reparte
+entre comida para la aldea y plata de la venta.
 
-Un área se puede dar de baja con el botón *borrar un área* y después un click
-encima: se levanta el camino, vuelve el pasto y se libera el terreno.
+En el panel de *Prioridades* cada uno de esos cuatro trabajos lleva un 1, un
+2 o un 3. Los aldeanos toman primero lo que tenga 1, después lo de 2, y lo de
+3 solo si no queda otra cosa; entre iguales, lo más cercano. Sirve para
+planificar: marcar campos nuevos con limpiar y arar en 3 y que no los toquen
+hasta que esté cosechado y sembrado lo demás. Cada fila dice cuántos de ese
+trabajo esperan.
+
+Los caminos van aparte y son gratis: se trazan por donde uno quiera, se
+empalman y se cruzan, y los aldeanos andan más rápido encima. Un camino no
+puede pisar un campo ni un campo un camino; así cada aldea sale con la forma
+que se le dé, en vez de una grilla de cuadrados rodeados de tierra.
+
+Con *Borrar* y un click se saca un campo (se pierde lo sembrado y se libera
+el terreno) o un camino (se va el último tramo que pasa por ahí y vuelve el
+pasto).
 
 Cuando no queda trabajo se van a explorar y le sacan niebla al mapa, que es lo
 que habilita terreno nuevo donde dibujar. Al cerrar cada día la aldea come; si
 la comida llega a cero, empiezan a morirse de a uno.
 
+La comida cambia de color según cómo está la despensa, contando lo guardado
+más lo que se cosechó en el último día contra lo que come la aldea:
+
+- **rojo** (*hambre*): no queda nada y se muere gente
+- **amarillo** (*poca*): alcanza para menos de 2 días
+- **verde**: alcanza
+- **oro con ✦** (*llena*): alcanza para 5 días o más y se cosecha al menos lo
+  que se come. Con la despensa llena, al amanecer **llega alguien a vivir a la
+  aldea** sin pagar oro; la despensa paga 40 de comida por recibirlo
+
+Pasando el mouse por la comida se ve la cuenta.
+
 De noche la mitad de la aldea (redondeando para abajo) hace la guardia: agarran
 una antorcha, se ponen la armadura y rondan todo el terreno explorado sin
-meterse en la niebla. El resto se guarda en la cabaña hasta que amanezca. Ser
-guardia es un turno, no un oficio: de día son aldeanos como cualquier otro y
-trabajan el campo. Con el botón se cambia cuántos hacen la guardia.
+meterse en la niebla. El resto se guarda en la cabaña hasta que amanezca. Con
+el botón se cambia cuántos hacen la guardia.
+
+**El que hace la guardia pasa el día siguiente descansando** en la cabaña: no
+trabaja el campo, y adentro se cura de a poco de lo que le hayan pegado. A la
+noche ya puede volver a salir. Si se lo saca de la guardia de día, igual
+descansa hasta el día siguiente: lo que cuenta es que trabajó anoche. Por eso
+la guardia no sale gratis, y conviene rotarla o achicarla las noches sin
+oleada. El panel de la oleada dice cuántos descansan.
 
 A partir de la noche 10, y después cada 3 noches, viene una oleada. Los enemigos
 aparecen en la oscuridad del borde del mapa (se los ve venir por los ojos), cruzan
@@ -70,6 +118,11 @@ guardia menos patrullando: ahí está el intercambio.
 Con el dinero se compran más aldeanos, que trabajan más rápido pero también
 comen más.
 
+La partida se guarda sola en el navegador cada amanecer y al cerrar la
+pestaña, y a mano desde la pausa. Hay una sola partida guardada: en el título
+aparece *Continuar*, y empezar una nueva la reemplaza recién cuando la nueva se
+guarda. Ganar o perder la borra.
+
 ## Estado actual
 
 Andando:
@@ -79,18 +132,24 @@ Andando:
 - Render por tilemap con un tileset armado en runtime a partir de los PNG sueltos
 - Cámara y zoom, agua animada
 - Fog of war persistente, revelado inicial y revelado por los aldeanos al caminar
-- Áreas de cultivo por arrastre, con vista previa en vivo, flood fill del
-  interior y camino autotileado en el borde; se pueden borrar y el terreno vuelve
-  a como estaba
+- Campos de cultivo y caminos por arrastre, por separado, con vista previa en
+  vivo; el camino se autotilea con sus vecinos, y los dos se pueden borrar y el
+  terreno vuelve a como estaba
 - Aldeanos con pathfinding A*, que se sirven solos de una bolsa de trabajos
-  (limpiar / arar / sembrar / cosechar) por cercanía y prioridad
+  (limpiar / arar / sembrar / cosechar) por cercanía y por la prioridad que
+  elige el jugador en un panel desplegable
 - Trigo con sus etapas y los modificadores de crecimiento por río y cerro
 - Economía: dinero por limpiar y por vender la cosecha, comida por cosechar,
   compra de aldeanos
 - Ciclo día/noche con consumo diario de comida y muertes por hambre
 - Exploración automática cuando no hay trabajo, con límite de distancia
 - Turno de guardia nocturno: por defecto la mitad de la aldea, con antorcha que
-  ilumina y ronda por todo lo explorado; el resto se resguarda en la cabaña
+  ilumina y ronda por todo lo explorado; el resto se resguarda en la cabaña.
+  El que hizo guardia descansa al día siguiente y se cura de a poco
+- Estado de la despensa en cuatro colores, y gente que llega sola cuando está
+  llena
+- Guardado en el navegador (al amanecer, al cerrar y desde la pausa) y menú de
+  pausa; *Continuar* en el título
 - 7 oleadas desde la noche 10 y después cada 3, creciendo de tamaño; la última
   con un jefe
 - Combate cuerpo a cuerpo con barras de vida, chispazo y destello blanco al
@@ -118,32 +177,50 @@ Andando:
 - HUD rehecho: recursos con números que avisan cuando suben o bajan, vida de la
   cabaña y reloj de cuánto falta para la noche, panel de la oleada que viene,
   barra de acciones con atajos y ayuda al pasar el mouse. El título y el cartel
-  final usan los mismos paneles y botones. Falta el arte (tanda 5)
+  final usan los mismos paneles y botones, con arte e íconos de la tanda 5
+- Vida propia de los aldeanos, como experimento que **no toca el juego**: cada
+  uno tiene nombre y recuerda lo que vivió desde que se fundó la aldea; se
+  hacen amigos, rivales y pareja según lo que comparten (la ronda, el campo, la
+  pelea, quién sacó a quién de una pelea); se ponen tristes cuando muere alguien
+  cercano y se animan si la aldea crece. La despensa marca el clima: con poca
+  comida aparecen los roces, las peleas por las raciones y las rivalidades; con
+  la despensa llena se llevan mejor, hacen las paces y andan contentos, aunque
+  igual les pasen cosas. Se ve en el registro, en la ficha de
+  cada uno, en un globito cada tanto y en algún comentario sobre lo que decide
+  el jugador. Se apaga con `SOCIAL.enabled`
 
 Pendiente (en orden sugerido):
 
 1. Autotiling de los bordes entre biomas y del agua (última tanda de arte)
 2. Construcciones: cuartel, chozas, puentes para cruzar el río
 3. Caza y animales (los sprites de ciervo y jabalí están sin usar)
-4. Guardado (localStorage)
+4. Jugar unas partidas con la vida de los aldeanos prendida y decidir si algo
+   de eso pasa a afectar el juego (fase 4 de `PLAN-VIDA-ALDEANOS.md`)
 
 ### Deudas conocidas
 
 - **El balance está medido con un bot, no jugado por una persona.** Con un bot
   que juega acelerado, normal se gana si se invierte en torretas y se pierde en
-  la última noche si no; en difícil el bot pierde con la plata sin gastar. La
-  comida sigue sobrando a partir de la mitad de la partida. Todo está en
-  `config.ts` marcado con `TUNE`.
-- Los props del borde se borran sin pagar al pavimentar, y al borrar el área no
+  la última noche si no; en difícil el bot pierde con la plata sin gastar. Todo
+  está en `config.ts` marcado con `TUNE`.
+- **Falta volver a medir el balance** con el descanso de los guardias y la gente
+  que llega con la despensa llena. Con la guardia por defecto en media aldea,
+  ahora de día trabaja solo la otra mitad: puede que la comida ya no sobre y
+  convenga bajar ese default, o que lleguen demasiados aldeanos gratis.
+- Los props que pisa un camino se borran sin pagar, y al borrar el camino no
   vuelven. Lo lógico sería que los limpie un aldeano y cobre, como pasa con los
-  del interior.
-- Dos áreas pegadas generan una banda de camino de dos tiles de ancho. Funciona,
-  pero lo lógico sería que la segunda reutilice el camino de la primera.
-- Los paneles y botones del HUD se dibujan por código y no hay íconos: el arte
-  está pedido en `PROMPT-ASSETS-TANDA-5.md`.
+  de los campos.
+- El balance se midió cuando cada área traía su anillo de camino: un campo del
+  mismo tamaño ahora rinde más tiles. El límite sigue siendo la mano de obra,
+  pero conviene volver a pasar el bot.
 - Los aldeanos se pisan entre ellos: no hay noción de ocupación de tile.
-- El río todavía no se cruza, así que un área al otro lado queda inalcanzable y
-  los aldeanos la ignoran. Se destraba con los puentes.
+- Con 70 aldeanos la vida social guarda unas 2400 relaciones y la partida
+  pesa unos 160 KB. Entra en `localStorage` de sobra, pero si las aldeas
+  crecen mucho más conviene guardar solo los pares que no son "conocido".
+- Los hijos que espera una pareja se anuncian pero no nacen: que aparezcan es
+  parte de la fase 4, porque sería un aldeano gratis.
+- El río todavía no se cruza, ni a pie ni con camino, así que un campo al otro
+  lado queda inalcanzable y los aldeanos lo ignoran. Se destraba con los puentes.
 
 ## Estructura
 
@@ -153,7 +230,8 @@ src/
   main.ts               arranque de Phaser
   util/rng.ts           PRNG con semilla + ruido de valor
   world/worldgen.ts     generación de biomas, río y props
-  world/areas.ts        modelo de área, flood fill del interior y validación
+  world/areas.ts        campos de cultivo: qué tiles son de cuál y validación
+  world/roadNetwork.ts  caminos por trazo, con conteo por tile para cruces
   world/crops.ts        etapas del trigo y su crecimiento
   world/pathfinding.ts  A* y búsqueda por anchura del tile más cercano que sirva
   world/flowfield.ts    distancias hasta la cabaña, para el viaje largo de los enemigos
@@ -161,15 +239,18 @@ src/
   render/roads.ts       elige pieza y rotación de camino según los vecinos
   render/fx.ts          virotes, humo, temblor de cámara y partículas
   render/nightSky.ts    la oscuridad de la noche, recortada por las luces
+  render/bubbles.ts     globitos con ícono sobre los aldeanos
   audio/sound.ts        efectos y música sintetizados con Web Audio
   ui/kit.ts             paleta, letras, panel y botón comunes a las escenas
-  input/AreaDrawer.ts   arrastre del rectángulo y vista previa en vivo
+  input/ShapeDrawer.ts  arrastre de rectángulo (campo) o L (camino) y vista previa
   sim/jobs.ts           bolsa de trabajos derivada del estado de los tiles
   sim/villagers.ts      aldeanos: trabajar, explorar, resguardarse, pelear
   sim/enemies.ts        enemigos y calendario de oleadas
   sim/turrets.ts        torretas: apuntan y disparan si hay quien las opere
   sim/combat.ts         lo que comparten los dos bandos: blancos y barra de vida
-  sim/colony.ts         dinero, comida, ciclo día/noche y hambre
+  sim/colony.ts         dinero, comida, ciclo día/noche, hambre y estado de la despensa
+  sim/social.ts         vida de los aldeanos: recuerdos, relaciones, ánimo, registro
+  save/savegame.ts      forma de la partida guardada y acceso a localStorage
   scenes/               Boot (carga), Title, Game (mundo), Ui (HUD), End (final)
 public/assets/          los PNG y el manifest.json del handoff de Claude Design
 ```

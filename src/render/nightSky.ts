@@ -37,8 +37,16 @@ const COLOR = {
   wave: 0x170814,
 };
 
-/** Margen en píxeles alrededor de lo que ve la cámara, para tapar el frame de atraso. */
+/** Margen en píxeles de mundo alrededor de lo que ve la cámara. */
 const MARGIN = 32;
+
+/** Radio del halo cálido respecto del agujero de luz: un poco más chico, así el borde es oscuro y no naranja. */
+const GLOW_RATIO = 0.8;
+/**
+ * Intensidad de la capa de halos. Como los halos se saturan en vez de sumarse,
+ * una antorcha sola queda más tenue que antes y un grupo apenas más fuerte.
+ */
+const GLOW_ALPHA = 0.6;
 
 export interface Sky {
   alpha: number;
@@ -80,13 +88,48 @@ function lerpColor(from: number, to: number, t: number): number {
 }
 
 export class NightSky {
-  private readonly texture: Phaser.GameObjects.RenderTexture;
+  private readonly scene: Phaser.Scene;
+  private texture!: Phaser.GameObjects.RenderTexture;
+  /**
+   * Los halos cálidos de todas las luces, juntos en una sola textura.
+   *
+   * Antes cada antorcha era una imagen suelta en modo ADD, y donde se juntaban
+   * cuatro guardias la luz se sumaba cuatro veces y quemaba a blanco. Acá se
+   * pintan en modo normal, que satura en el color del halo en vez de sumarse,
+   * y recién la textura entera se suma a la escena.
+   */
+  private glow!: Phaser.GameObjects.RenderTexture;
   /** Sello de luz que se pasa por `erase`. No está en la escena: solo se usa para borrar. */
   private readonly stamp: Phaser.GameObjects.Image;
+  private readonly glowStamp: Phaser.GameObjects.Image;
+  /** Las luces del cuadro, en coordenadas de la textura. Se reusa para no crear basura. */
+  private readonly lights: { x: number; y: number; scale: number }[] = [];
 
   constructor(scene: Phaser.Scene) {
-    this.texture = scene.add.renderTexture(0, 0, 64, 64).setOrigin(0, 0).setDepth(11);
+    this.scene = scene;
+    this.build(64, 64);
     this.stamp = scene.make.image({ key: 'luz-mascara', add: false });
+    this.glowStamp = scene.make.image({ key: 'luz-antorcha', add: false });
+  }
+
+  /**
+   * Arma las dos texturas a un tamaño fijo.
+   *
+   * No se usa `resize`: en Phaser 3.90 agranda el cuadro pero no la superficie
+   * de WebGL donde se dibuja, que queda en el tamaño con que se creó. La
+   * oscuridad se pintaba en 64x64 y se estiraba a toda la pantalla, así que los
+   * agujeros de luz caían corridos y se movían al arrastrar la cámara.
+   */
+  private build(width: number, height: number): void {
+    this.texture?.destroy();
+    this.glow?.destroy();
+    this.texture = this.scene.add.renderTexture(0, 0, width, height).setOrigin(0, 0).setDepth(11);
+    // Por encima del oscurecido: si no, de noche el halo queda gris.
+    this.glow = this.scene.add
+      .renderTexture(0, 0, width, height)
+      .setOrigin(0, 0)
+      .setDepth(11.5)
+      .setBlendMode(Phaser.BlendModes.ADD);
   }
 
   /**
@@ -102,14 +145,17 @@ export class NightSky {
   ): void {
     if (sky.alpha <= 0.01) {
       this.texture.setVisible(false);
+      this.glow.setVisible(false);
       return;
     }
 
-    const view = camera.worldView;
-    const width = Math.ceil(view.width) + MARGIN * 2;
-    const height = Math.ceil(view.height) + MARGIN * 2;
-    if (this.texture.width !== width || this.texture.height !== height) {
-      this.texture.resize(width, height);
+    const view = currentView(camera);
+    // Se rehace solo si no alcanza: cambia con el zoom y con la ventana, no al
+    // arrastrar. Redondeado hacia arriba para no rehacerla por un píxel.
+    const width = roundUp(Math.ceil(view.width) + MARGIN * 2);
+    const height = roundUp(Math.ceil(view.height) + MARGIN * 2);
+    if (this.texture.width < width || this.texture.height < height) {
+      this.build(Math.max(width, this.texture.width), Math.max(height, this.texture.height));
     }
 
     const left = Math.floor(view.x) - MARGIN;
@@ -117,12 +163,47 @@ export class NightSky {
     this.texture.setPosition(left, top).setVisible(true);
     this.texture.clear();
     this.texture.fill(sky.color, sky.alpha);
+    // El halo acompaña a la oscuridad: al atardecer y al amanecer se apaga con ella.
+    this.glow.setPosition(left, top).setVisible(true).setAlpha(GLOW_ALPHA * Math.min(1, sky.alpha / NIGHT_ALPHA));
+    this.glow.clear();
 
-    // El sello mide 128 px: su radio útil son 64.
+    // Los dos sellos miden 128 px: su radio útil son 64.
+    this.lights.length = 0;
     forEachLight((x, y, radiusTiles) => {
-      const scale = (radiusTiles * TILE) / 64;
-      this.stamp.setPosition(x - left, y - top).setScale(scale);
-      this.texture.erase(this.stamp);
+      this.lights.push({ x: x - left, y: y - top, scale: (radiusTiles * TILE) / 64 });
     });
+    for (const light of this.lights) {
+      this.stamp.setPosition(light.x, light.y).setScale(light.scale);
+      this.texture.erase(this.stamp);
+    }
+    for (const light of this.lights) {
+      this.glowStamp.setPosition(light.x, light.y).setScale(light.scale * GLOW_RATIO);
+      this.glow.draw(this.glowStamp);
+    }
   }
+}
+
+function roundUp(n: number): number {
+  return Math.ceil(n / 64) * 64;
+}
+
+/**
+ * Lo que la cámara va a mostrar en este cuadro.
+ *
+ * `camera.worldView` se recalcula recién al dibujar, así que durante el
+ * `update` todavía es la del cuadro anterior: al arrastrar, la oscuridad
+ * quedaba corrida un cuadro detrás de la vista. Se rehace la misma cuenta con
+ * el scroll de ahora, recortado a los bordes del mapa como hace Phaser.
+ */
+function currentView(camera: Phaser.Cameras.Scene2D.Camera): Phaser.Geom.Rectangle {
+  const scrollX = camera.useBounds ? camera.clampX(camera.scrollX) : camera.scrollX;
+  const scrollY = camera.useBounds ? camera.clampY(camera.scrollY) : camera.scrollY;
+  const width = camera.width / camera.zoom;
+  const height = camera.height / camera.zoom;
+  return new Phaser.Geom.Rectangle(
+    scrollX + camera.width * camera.originX - width * camera.originX,
+    scrollY + camera.height * camera.originY - height * camera.originY,
+    width,
+    height,
+  );
 }

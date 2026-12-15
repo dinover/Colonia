@@ -12,6 +12,12 @@ npm run dev      # http://localhost:5178
 npm run build    # tsc --noEmit && vite build, es el chequeo que tiene que pasar
 ```
 
+**Publicación:** cada push a `main` corre `.github/workflows/pages.yml`, que
+hace el build y lo publica en https://dinover.github.io/Colonia/. Es estático,
+no hay servidor. Si el build falla en CI no se publica nada y queda la versión
+anterior. Cambiar la dirección pierde las partidas guardadas de los jugadores
+(el `localStorage` es por dominio).
+
 Para repetir un mapa siempre: `?seed=DEMO-0001`. Usar una semilla fija al probar,
 si no cada reload cambia el terreno y no se puede comparar nada.
 
@@ -39,7 +45,8 @@ src/
   main.ts               arranque de Phaser; expone el juego como window.colonia
   util/rng.ts           PRNG con semilla + ruido de valor
   world/worldgen.ts     biomas, río, props, blocked, spot de la cabaña
-  world/areas.ts        modelo de área, flood fill del interior, validación
+  world/areas.ts        campos de cultivo: dueño por tile y validación
+  world/roadNetwork.ts  caminos por trazo, con conteo por tile para cruces
   world/crops.ts        etapas del trigo, crecimiento y tiles a repintar
   world/pathfinding.ts  A* (findPath) y BFS al más cercano (findNearestMatching)
   world/flowfield.ts    distancias por anchura hasta un tile, para viajes largos
@@ -49,13 +56,16 @@ src/
   render/nightSky.ts    oscuridad de noche con agujeros de luz, atardecer/amanecer
   audio/sound.ts        efectos y música sintetizados con Web Audio, sin archivos
   ui/kit.ts             paleta, letras, Panel y UiButton comunes a las escenas
-  input/AreaDrawer.ts   arrastre del rectángulo y vista previa en vivo
+  input/ShapeDrawer.ts  arrastre de rectángulo (campo) o L (camino), vista previa
   sim/jobs.ts           bolsa de trabajos derivada del estado de los tiles
   sim/villagers.ts      aldeanos: máquina de estados + intención
   sim/enemies.ts        enemigos y calendario de oleadas
   sim/turrets.ts        torretas, su puesto de operador y el disparo
   sim/combat.ts         tipos y barra de vida comunes a los dos bandos
-  sim/colony.ts         dinero, comida, ciclo día/noche, hambre
+  sim/colony.ts         dinero, comida, ciclo día/noche, hambre, estado de la despensa
+  sim/social.ts         vida de los aldeanos: recuerdos, relaciones, ánimo, registro
+  render/bubbles.ts     globitos con ícono sobre los aldeanos, dibujados por código
+  save/savegame.ts      forma de la partida guardada, localStorage y compresión de la niebla
   scenes/               Boot (carga), Title, Game (mundo), Ui (HUD), End (cartel final)
 ```
 
@@ -68,8 +78,9 @@ Estado del mundo que ya existe y conviene reusar en vez de duplicar:
 - `world.blocked`: `Uint8Array`, tiles ocupados por construcciones. Toda
   construcción nueva tiene que marcar acá su footprint.
 - `GameScene.revealed`: `Uint8Array`, espeja la niebla sin tocar el tilemap.
-- `GameScene.road`: `Uint8Array`, tiles con camino.
-- `AreaManager.owner`: `Int32Array`, id de área por tile (`-1` = libre).
+- `GameScene.road`: `Uint16Array` (es `RoadNetwork.count`), cuántos trazos de
+  camino pasan por el tile. Mayor que cero es camino: no comparar con `=== 1`.
+- `AreaManager.owner`: `Int32Array`, id de campo por tile (`-1` = libre).
 - `CropField.stage`: `Uint8Array`, etapa de cultivo por tile.
 
 Orden de capas (depth): 0 suelo (el camino se pinta acá), 1 props, 2 relleno de
@@ -88,7 +99,14 @@ estado propio del trabajo, lo deriva del tile**. `refresh(tile)` se pregunta qu�
 necesita ese tile ahora (¿tiene prop? ¿está sin arar? ¿maduró?) y de ahí sale el
 trabajo. Por eso al terminar una tarea se llama `unclaim`, que hace `refresh` y
 el tile pide solo el paso siguiente. Si agregás una tarea nueva, va en
-`neededAt()` y en `PRIORITY`; no hace falta tocar a los aldeanos.
+`neededAt()`, en `JOB_KINDS` y en `JOB_PRIORITY` de `config.ts` (y con eso
+sale sola su fila en el panel de prioridades); no hace falta tocar a los
+aldeanos.
+
+La prioridad la elige el jugador, de 1 a 3 por tipo de trabajo, y `claim()`
+la pesa por 10000 contra la distancia: un 3 se toma solo si no queda ningún 1
+ni 2 **sin tomar**. Lo ya tomado no se suelta al cambiarla. Los valores de
+arranque reproducen el orden fijo que había antes del panel.
 
 En `sim/villagers.ts` el estado (`idle`/`walking`/`working`) no alcanza: hace
 falta la **intención** (`job`/`explore`/`shelter`/`patrol`/`return`), porque los
@@ -101,6 +119,15 @@ día; `onDuty` es `assigned && isNight()` y es lo que manda para el sprite, la
 antorcha y el comportamiento. Toda condición de guardia tiene que mirar `onDuty`,
 salvo la de salir del refugio, que mira `assigned` (si lo anotan mientras
 duerme, tiene que levantarse).
+
+El descanso es un tercer estado aparte de esos dos: **`resting` es un hecho de
+anoche, no una orden**. `updateDuty` marca `servedNight` cuando el aldeano entra
+de turno; `startDay()` (al amanecer) lo pasa a `resting`, y el `update` lo suelta
+apenas es de noche. Mientras tanto se queda en la cabaña aunque lo desanoten,
+y `interrupted()` no le corta el viaje de vuelta como al resto de los `shelter`
+de día. Adentro se cura con `rest()`; ya no hay cura completa al amanecer para
+los que no cayeron. Si se agrega otra forma de quedarse en la cabaña de día,
+que pase por ese mismo `if (this.resting) return` del bloque `sheltered`.
 
 La cantidad de guardias por defecto es media población para abajo y sigue a la
 población sola; `VillagerManager.chosenGuards` en null es justamente eso, y se
@@ -138,7 +165,7 @@ Dos trampas que ya costaron una tarde:
   algo y se quedan quietos toda la noche.
 
 Los guardias rondan alrededor de `guardAnchors` (la cabaña, el centro de cada
-área y cada torreta), no de todo el mapa explorado. Cuando existan más
+campo y cada torreta), no de todo el mapa explorado. Cuando existan más
 construcciones, cada una tiene que sumar su ancla ahí.
 
 ### Construcciones y el campo de distancias
@@ -177,10 +204,16 @@ y `turretProblem` no deja construir encima del puesto de otra.
   centro del tile. Es lo que permite sacar 4 orientaciones de camino de una sola
   pieza.
 - **`putTileAt(-1, x, y)` borra el tile.** Es lo que usan la niebla y la vista previa.
-- **El borde del área tiene que ser 4-conexo** o el flood fill de `enclosedBy`
-  se escapa por las diagonales. Hoy el borde es un rectángulo y eso se cumple
-  solo; si alguna vez vuelve el trazo a mano alzada, hay que rasterizarlo
-  forzando un eje por paso, porque un Bresenham común deja diagonales.
+- **Un camino tiene que ser 4-conexo** o `roadPiece()` lo dibuja cortado: dos
+  tiles pegados solo en diagonal no son vecinos. La L de `ShapeDrawer.path()`
+  lo cumple sola; si alguna vez vuelve el trazo a mano alzada, hay que
+  rasterizarlo forzando un eje por paso, porque un Bresenham común deja
+  diagonales.
+- **Campos y caminos van separados.** Antes el área era un
+  rectángulo cuyo borde se pavimentaba solo; ahora el campo es el rectángulo
+  entero y el camino se traza aparte. No se pisan: cada uno le pregunta al otro
+  antes de aceptar un tile (los callbacks de `create()` en `GameScene`). Borrar
+  un camino saca un *trazo*, el más nuevo que pase por el tile.
 - **El puntero manda pocos eventos de movimiento**: un arrastre de 200 px puede
   llegar como 2 `pointermove`. Cualquier cosa que siga el puntero tile por tile
   tiene que interpolar (al rectángulo no le afecta, solo le importan las esquinas).
@@ -191,12 +224,20 @@ y `turretProblem` no deja construir encima del puesto de otra.
   Ojo: si la escena se cierra con el mouse encima de un botón (EMPEZAR), nunca
   llega el `pointerout`; `UiButton` limpia el flag al cerrarse la escena.
 - **Las piezas de `terrain-camino` se rotan**, así que no pueden traer sombreado
-  direccional, y el cruce tiene que cubrir el tile entero: donde dos áreas
-  quedan pegadas, toda la banda de dos tiles de ancho cae en el `default` de
+  direccional, y el cruce tiene que cubrir el tile entero: donde dos caminos
+  van pegados, toda la banda de dos tiles de ancho cae en el `default` de
   `roadPiece()`. Con el cruce de la v1, que tenía pasto en las esquinas, la
   banda parecía una escalera.
+- **Las hojas de terreno se cargan como imagen entera**, sin cuadros: las corta
+  `Tileset`. Para usar un tile fuera del mapa (el ícono del botón Camino),
+  `iconImage()` le agrega el cuadro a la textura la primera vez.
 - **El error `Framebuffer status: Incomplete Attachment` en consola es del
   entorno**, no del juego: aparece con la página recién cargada y sin tocar nada.
+- **`RenderTexture.resize()` no sirve en Phaser 3.90 con WebGL**: agranda el
+  cuadro pero no la superficie donde se dibuja, que queda del tamaño con que se
+  creó. Lo que se pinta sale estirado y corrido. Para cambiar de tamaño hay que
+  destruirla y crear otra (`NightSky.build`). Y ojo con `camera.worldView`
+  durante el `update`: es la del cuadro anterior, se recalcula recién al dibujar.
 
 ### Cómo probar el juego desde el navegador
 
@@ -238,7 +279,7 @@ Detalles que cuestan tiempo si no se saben:
 
 ## Dónde quedó y qué sigue
 
-El bucle de juego está cerrado y jugable: dibujar área → limpiar → arar →
+El bucle de juego está cerrado y jugable: marcar campo → limpiar → arar →
 sembrar → cosechar → comida → comprar aldeanos, con día/noche, hambre y
 exploración. Verificado en el navegador de punta a punta.
 
@@ -248,13 +289,94 @@ la cabaña y cartel final. Las fases 1 a 4 de `PLAN-EPICO.md` están hechas: el
 sonido y el arte nuevo (pedido en tandas, `PROMPT-ASSETS-TANDA-*.md`). Del arte
 falta el autotiling de los bordes entre biomas.
 
+El guardado también está, con menú de pausa y *Continuar* en el título.
+
 Después vienen las construcciones (cuartel, chozas, puentes), la caza con los
-sprites de ciervo y jabalí que están sin usar, y el guardado.
+sprites de ciervo y jabalí que están sin usar, y la vida propia de los aldeanos,
+que tiene su plan aparte en `PLAN-VIDA-ALDEANOS.md`.
+
+### Despensa y llegadas
+
+`Colony.foodReport()` da el estado de la comida (`hambre`, `poco`, `bien`,
+`lleno`) y el HUD lo pinta en la celda. La producción es lo cosechado en el
+último día entero o en el de hoy, lo que sea más: por eso la comida de una
+cosecha entra por `Colony.addFood` y no sumando a `food` a mano. Con `lleno`
+al amanecer llega un aldeano gratis (`GameScene.welcomeNewcomer`), uno por día
+como mucho, y la despensa paga `ARRIVAL.foodCost`.
+
+### Guardado
+
+`save/savegame.ts` tiene la forma del archivo (`SaveData`) y el acceso a
+`localStorage`; cada sistema arma y lee su parte con `toSave()` / `restore()`, y
+`GameScene.snapshot()` / `restore()` los juntan. Cosas que conviene saber:
+
+- **El mapa no se guarda, sale de la semilla.** Se guardan solo los cambios:
+  los props que ya no están se sacan comparando contra `originalProp`, la copia
+  que se hace al generar.
+- **Los trabajos no se guardan**: `JobBoard` los deriva de los tiles. Por eso
+  `restore()` repone props y trigo *antes* de devolver los campos. El orden de
+  ese método está comentado y no es casual.
+- Los aldeanos no guardan qué estaban haciendo: arrancan quietos y deciden de
+  nuevo. Los de adentro (cabaña o torreta) arrancan en la cabaña, y el operador
+  vuelve a elegir torreta solo.
+- `createArea`, `createRoad` y `buildTurret` cobran y avisan; `addField`,
+  `addRoad` y `placeTurret` son la parte que solo construye, y es la que usa la
+  carga. Algo construible nuevo necesita las dos mitades.
+- **Todo campo nuevo de estado de partida tiene que entrar en `SaveData`**, y si
+  cambia la forma, subir `SAVE.version`: las partidas de otra versión se
+  descartan.
+- Se autoguarda en cada amanecer (menos el de la victoria) y en `pagehide`.
+  Ganar o perder borra la partida. "Salir sin guardar" prende `skipAutosave`
+  antes de recargar, si no el `pagehide` guardaría igual.
+- Las pruebas desde la consola **escriben en el mismo `localStorage`** que la
+  pestaña donde juega el usuario: al terminar, borrar la partida de prueba.
+
+### Vida de los aldeanos
+
+`sim/social.ts` (`Society`) es un experimento que **no toca el juego**: el
+plan y sus reglas están en `PLAN-VIDA-ALDEANOS.md`. Para no romperlo:
+
+- **`Society` no conoce a los aldeanos ni al mundo.** Recibe ids y eventos.
+  Los aldeanos avisan por `VillagerContext.onLife` (`turno`, `golpe`,
+  `herido`, `trabajo`), y `GameScene.onLife` lo traduce (qué campo es un
+  tile, quién estaba cerca de un herido). Las altas, las muertes, el anochecer,
+  el amanecer y las decisiones del jugador las llama `GameScene` directo.
+- **Tiene su propio `Rng`, con semilla propia y guardado en la partida.**
+  Si usara `Math.random` le movería la secuencia al resto del juego y la
+  misma semilla daría otra partida. La prueba es correr el bot con
+  `scene.society = null` y sin tocarlo: tienen que dar la misma cosecha.
+- Los `id` de aldeano no se reusan nunca, ni los de los muertos
+  (`VillagerManager.nextId`, que se guarda): los recuerdos los nombran.
+- Nada se inventa para atrás: cada uno arranca sin recuerdos y sin historia
+  con los que ya estaban.
+- **Las rivalidades salen de la comida.** La afinidad negativa solo aleja con
+  la despensa en `poco` o `hambre` (`nudge`); el estado que manda es el del
+  último amanecer (`Society.food`, guardado). Si se agrega otra fuente de
+  conflicto, que pase por `SOCIAL.food` o que sea algo que pasa igual con la
+  aldea bien comida (una culpa, una muerte), no un roce sin motivo.
+- Lo que se ve tiene topes por aldea, no por aldeano: un globito cada
+  `SOCIAL.bubbleSeconds` y un comentario por día. En el bot de 28 días
+  salen unos 30 globitos y 25 comentarios.
+- Los comentarios salen por `flash` con unos segundos de demora, para no
+  tapar el aviso propio de la acción que los provocó.
+- Un click quieto con *Cultivo* sobre un aldeano abre su ficha y **cancela**
+  el dibujo, que si no marcaría un campo de un tile.
+- Para mirar historias desde la consola: `scene.society.of(id)` y
+  `scene.society.card(id)`.
+
+### Pausa
+
+La pausa es `scene.pause('game')` desde el HUD, que sigue andando. ESC lo
+escucha **solo el HUD**: si lo escucharan las dos escenas, el mismo ESC que abre
+el menú lo cerraría en el mismo cuadro. El HUD manda `escape` y `GameScene`
+decide si había algo que cancelar o si abre la pausa. Mientras está abierta,
+una capa que tapa la pantalla se come los clicks y las teclas del HUD no hacen
+nada salvo ESC y M: con el mundo frenado, la barra seguiría mandando órdenes.
 
 ### Cómo se reinicia una partida
 
 "Jugar otra vez" **recarga la página** con `?seed=…&dif=…` en vez de reiniciar
-las escenas. Phaser reusa la instancia de `GameScene` al reiniciarla y los
+las escenas, y salir al título desde la pausa también recarga, sin parámetros. Phaser reusa la instancia de `GameScene` al reiniciarla y los
 campos inicializados en la clase no vuelven a correr, así que cada campo
 olvidado sería una segunda partida rara. Si algún día hace falta reiniciar sin
 recargar, hay que mover toda la inicialización de campos a `create()`.
@@ -268,6 +390,9 @@ dispara. `render/nightSky.ts` es la oscuridad: un `RenderTexture` en
 coordenadas de mundo que sigue a la cámara, se llena de oscuro y se le borra
 (`erase`) un círculo por cada luz. Toda fuente de luz nueva tiene que sumarse en
 `GameScene.updateNight()` y, si querés brasas, en el `fx.update` de `update()`.
+El halo cálido de esas luces también lo pinta `NightSky`, en una segunda
+textura: **no agregar halos sueltos en modo ADD** por unidad, porque donde se
+juntan cuatro guardias la luz se suma cuatro veces y quema a blanco.
 
 `Effects.buildTextures` dibuja por código las texturas que el set no trae, pero
 **solo si no existe ya una con esa clave**. Así la antorcha y el virote vienen de
@@ -310,10 +435,16 @@ comparten el silencio.
 ### Interfaz
 
 `ui/kit.ts` tiene `Panel` y `UiButton`, que usan el HUD, el título y el cartel
-final. Se dibujan con `Graphics` y, si existen las texturas `ui-panel` y
-`ui-boton`, pasan a nine-slice a escala x2 (el HUD no tiene zoom, y a x1 el
-píxel de la interfaz sería un tercio del del mapa). El arte está pedido en
-`PROMPT-ASSETS-TANDA-5.md`, con los íconos.
+final. Con `ui-panel` y `ui-boton` (tanda 5) son nine-slice de borde 4 a
+escala x2: el HUD no tiene zoom, y a x1 el píxel de la interfaz sería un tercio
+del del mapa. Si faltan las texturas se dibujan con `Graphics`, así que el
+juego arranca igual sin el arte.
+
+Los íconos salen de `ui-iconos` con `iconImage()` y los cuadros de `ICON`,
+siempre a x2 (32 px): por eso solo van donde entran a ese tamaño (celdas de
+recursos, panel de oleada, barra de acciones, botón de sonido) y no en las
+filas angostas del panel del centro. `iconImage()` devuelve null sin el arte, y
+quien lo usa tiene que acomodar el texto para ese caso.
 
 - `UiButton` no usa `active` para "modo prendido": ese campo es de `GameObject`
   y apagarlo frena el objeto. Es `setSelected`.
@@ -327,8 +458,11 @@ píxel de la interfaz sería un tercio del del mapa). El arte está pedido en
 Con un bot que corre en la consola del navegador y llama a `scene.update(0, 50)`
 en un loop: 28 días de juego tardan unos 20 segundos. Arma áreas de 6x6 según la
 población, compra aldeanos si sobra comida y levanta torretas antes de cada
-oleada. Las áreas se crean con `scene.areas.evaluate(bordeComoSet)` y
-`scene.createArea(check)`, y las torretas con `scene.buildTurret(origen)`.
+oleada. Los campos se crean con `scene.areas.evaluate(tilesComoSet)` y
+`scene.createArea(check)`, los caminos con `scene.roads.evaluate(tilesComoSet)`
+y `scene.createRoad(check)`, y las torretas con `scene.buildTurret(origen)`.
+El bot armaba áreas de 6x6 con anillo de camino, así que un campo de 6x6
+ahora son 36 tiles de cultivo y no 16: el balance hay que volver a medirlo.
 Además, `await import('/src/config.ts')` devuelve el mismo módulo que usa el
 juego, así que se pueden probar valores en vivo sin tocar el archivo. Dos
 cuidados: los `delayedCall` corren en tiempo real, así que el cartel del final

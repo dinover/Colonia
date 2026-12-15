@@ -2,13 +2,15 @@ import Phaser from 'phaser';
 import { WAVES, type Difficulty } from '../config';
 import { Effects } from '../render/fx';
 import { randomSeedString } from '../util/rng';
+import { readSave, type SaveData } from '../save/savegame';
 import { COLOR, FONT, Panel, textStyle, UiButton } from '../ui/kit';
 
 /**
  * Pantalla de título.
  *
- * Elige semilla y dificultad y arranca la partida. Con `?seed=` en la URL se
- * saltea (ver `BootScene`): es lo que usan "jugar otra vez" y las pruebas.
+ * Elige semilla y dificultad y arranca la partida, o sigue la guardada si hay
+ * una. Con `?seed=` en la URL se saltea (ver `BootScene`): es lo que usan
+ * "jugar otra vez" y las pruebas.
  */
 
 const DIFFICULTIES: Array<{ key: Difficulty; label: string }> = [
@@ -116,26 +118,71 @@ export class TitleScene extends Phaser.Scene {
     });
     this.rerollSeed(this.seed);
 
-    const start = new UiButton(this, cx, rowY + 140, {
-      width: 240,
-      height: 52,
-      label: 'EMPEZAR',
-      fontSize: 24,
-      onClick: () => this.begin(),
-    });
-    // El botón principal va marcado en oro desde el principio: es el único camino.
-    start.setSelected(true);
+    // Con partida guardada, seguirla es lo principal y empezar otra pasa abajo.
+    const save = readSave();
+    if (save) {
+      const resume = new UiButton(this, cx, rowY + 140, {
+        width: 240,
+        height: 52,
+        label: 'CONTINUAR',
+        fontSize: 24,
+        onClick: () => this.resume(save),
+      });
+      resume.setSelected(true);
+      this.add
+        .text(cx, rowY + 176, this.describeSave(save), textStyle(12, { color: COLOR.muted }))
+        .setOrigin(0.5);
+      new UiButton(this, cx, rowY + 218, {
+        width: 200,
+        height: 36,
+        label: 'nueva partida',
+        fontSize: 15,
+        onClick: () => this.begin(),
+      });
+      this.add
+        .text(cx, rowY + 246, 'la guardada se reemplaza cuando se guarde la nueva', textStyle(11, { color: COLOR.faint }))
+        .setOrigin(0.5);
+      this.input.keyboard?.once('keydown-ENTER', () => this.resume(save));
+    } else {
+      const start = new UiButton(this, cx, rowY + 140, {
+        width: 240,
+        height: 52,
+        label: 'EMPEZAR',
+        fontSize: 24,
+        onClick: () => this.begin(),
+      });
+      // El botón principal va marcado en oro desde el principio: es el único camino.
+      start.setSelected(true);
+      this.input.keyboard?.once('keydown-ENTER', () => this.begin());
+    }
 
     this.add
       .text(
         cx,
         height - 28,
-        'arrastrá para crear áreas de cultivo · poné torretas · elegí cuántos hacen guardia',
+        'marcá campos y trazá caminos · poné torretas · elegí cuántos hacen guardia',
         textStyle(12, { color: COLOR.faint }),
       )
       .setOrigin(0.5);
 
-    this.input.keyboard?.once('keydown-ENTER', () => this.begin());
+  }
+
+  /** Una línea con lo que se va a continuar: cuándo, en qué día y con qué mapa. */
+  private describeSave(save: SaveData): string {
+    const minutes = Math.max(0, Math.round((Date.now() - save.savedAt) / 60000));
+    let ago = 'recién';
+    if (minutes >= 60 * 24) ago = `hace ${Math.round(minutes / (60 * 24))} d`;
+    else if (minutes >= 60) ago = `hace ${Math.round(minutes / 60)} h`;
+    else if (minutes > 0) ago = `hace ${minutes} min`;
+    const difficulty = DIFFICULTIES.find((d) => d.key === save.difficulty)?.label ?? save.difficulty;
+    return `día ${save.colony.day}  ·  ${difficulty}  ·  semilla ${save.seed}  ·  guardada ${ago}`;
+  }
+
+  private resume(save: SaveData): void {
+    this.cameras.main.fadeOut(400, 0, 0, 0);
+    this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
+      this.scene.start('game', { seed: save.seed, difficulty: save.difficulty, save });
+    });
   }
 
   private pickDifficulty(key: Difficulty): void {

@@ -56,8 +56,11 @@ export class BootScene extends Phaser.Scene {
     this.load.spritesheet('antorcha', 'antorcha.png', { frameWidth: 16, frameHeight: 16 });
     this.load.image('virote', 'virote.png');
     this.load.spritesheet('fx-impact', 'fx-impact.png', { frameWidth: 16, frameHeight: 16 });
-    this.load.spritesheet('ui-icons', 'ui-icons.png', { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet('ui-healthbar', 'ui-healthbar.png', { frameWidth: 16, frameHeight: 6 });
+    // Interfaz: `ui/kit.ts` los usa como nine-slice si están, y si no dibuja.
+    this.load.image('ui-panel', 'ui-panel.png');
+    this.load.spritesheet('ui-boton', 'ui-boton.png', { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet('ui-iconos', 'ui-iconos.png', { frameWidth: 16, frameHeight: 16 });
   }
 
   /**

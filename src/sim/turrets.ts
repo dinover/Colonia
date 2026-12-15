@@ -41,8 +41,9 @@ class Turret {
   readonly post: number;
 
   private readonly sprite: Phaser.GameObjects.Image;
-  /** Halo que se prende cuando hay alguien adentro: es cómo se ve que está en uso. */
-  private readonly light: Phaser.GameObjects.Image;
+  /** Dónde está el brasero: de ahí sale la luz cuando hay alguien adentro. */
+  private readonly brazierX: number;
+  private readonly brazierY: number;
   private readonly centreX: number;
   private readonly centreY: number;
   private fireIn = 0;
@@ -60,17 +61,12 @@ class Turret {
       .setOrigin(0, 0)
       .setDepth(5);
 
-    // Por encima del oscurecido de la noche, como la antorcha del guardia.
-    this.light = scene.add
-      .image(tileX(origin) * TILE + BRAZIER.x, tileY(origin) * TILE + BRAZIER.y, 'luz-antorcha')
-      .setDepth(11.5)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setVisible(false);
+    this.brazierX = tileX(origin) * TILE + BRAZIER.x;
+    this.brazierY = tileY(origin) * TILE + BRAZIER.y;
   }
 
   destroy(): void {
     this.sprite.destroy();
-    this.light.destroy();
   }
 
   /** ¿Tiene a alguien operándola en este momento? */
@@ -87,7 +83,6 @@ class Turret {
       this.sprite.setTexture(manned ? 'building-turret-lit' : 'building-turret');
     }
     this.lit = manned;
-    this.light.setVisible(manned);
 
     this.fireIn -= delta;
     if (this.fireIn > 0 || !manned) return;
@@ -111,7 +106,7 @@ class Turret {
 
   /** El brasero, si la torreta está encendida. */
   lightAt(): { x: number; y: number } | null {
-    return this.lit ? { x: this.light.x, y: this.light.y } : null;
+    return this.lit ? { x: this.brazierX, y: this.brazierY } : null;
   }
 }
 
@@ -129,6 +124,11 @@ export class TurretManager {
 
   build(origin: number, post: number): void {
     this.turrets.push(new Turret(this.scene, origin, post));
+  }
+
+  /** Origen y puesto de cada torreta, para el guardado. */
+  toSave(): Array<[number, number]> {
+    return this.turrets.map((turret) => [turret.origin, turret.post]);
   }
 
   /** ¿Este tile es el puesto de alguna torreta? */

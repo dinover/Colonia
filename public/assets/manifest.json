@@ -597,21 +597,6 @@
       "transparent": true,
       "notes": "seamless soft red wash, no frame (alpha 156-168)"
     },
-    "ui-icons.png": {
-      "frameW": 16,
-      "frameH": 16,
-      "cols": 7,
-      "rows": 1,
-      "frames": [
-        "money",
-        "population",
-        "food",
-        "guards",
-        "wave-alert",
-        "day",
-        "night"
-      ]
-    },
     "ui-healthbar.png": {
       "frameW": 16,
       "frameH": 6,
@@ -682,6 +667,66 @@
         "y": 2
       },
       "notes": "crossbow bolt pointing right, tip on the right edge, centred vertically; no directional light, rotate it toward the target (pivot on the tip)"
+    },
+    "ui-panel.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 1,
+      "rows": 1,
+      "transparent": true,
+      "nineSlice": {
+        "left": 4,
+        "right": 4,
+        "top": 4,
+        "bottom": 4
+      },
+      "uiScale": 2,
+      "textColor": "#f4ecd8",
+      "notes": "frame for every HUD panel and the help card. Dark wood frame with a bronze bracket in each corner and a slightly lighter bevel on top; edges are one colour along their length and the 8x8 centre is flat (#1d1613), so it stretches cleanly. Fully opaque, corner pixels transparent"
+    },
+    "ui-boton.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 4,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "normal",
+        "hover",
+        "active",
+        "disabled"
+      ],
+      "nineSlice": {
+        "left": 4,
+        "right": 4,
+        "top": 4,
+        "bottom": 4
+      },
+      "uiScale": 2,
+      "notes": "same nine-slice scheme with a flat centre, made to stretch to 50-120 texture px wide. normal: raised wood; hover: lighter and warmer; active: gold rim, warm centre; disabled: grey and sunken"
+    },
+    "ui-iconos.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 12,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "gold",
+        "villagers",
+        "food",
+        "day",
+        "night",
+        "cabin",
+        "wave",
+        "guard",
+        "turret",
+        "erase-area",
+        "sound",
+        "sound-off"
+      ],
+      "uiScale": 2,
+      "notes": "one centred object per frame with a dark outline of its own colour; replaces ui-icons.png"
     }
   },
   "notes": [

@@ -9,11 +9,12 @@
  *
  * Los que no son guardias trabajan de día, exploran si no hay trabajo y de
  * noche se guardan en la cabaña. Los guardias nunca salen de lo ya explorado y
- * de noche patrullan con una antorcha en vez de tocar los cultivos.
+ * de noche patrullan con una antorcha en vez de tocar los cultivos. El que hizo
+ * la guardia se pasa el día siguiente descansando adentro.
  */
 
 import Phaser from 'phaser';
-import { COMBAT, HARVEST, TILE, VILLAGER } from '../config';
+import { COMBAT, DAY_CYCLE, HARVEST, REST, TILE, VILLAGER } from '../config';
 import { findNearestMatching, findPath, type PathQuery } from '../world/pathfinding';
 import { idx, PROP, type World } from '../world/worldgen';
 import { tileX, tileY } from '../world/areas';
@@ -37,6 +38,16 @@ const IDLE_RETRY = 0.8;
 
 /** Texturas del aldeano común y del que está de guardia. */
 const SKIN = { villager: 'unit-villager', guard: 'unit-guard' } as const;
+
+/**
+ * Algo que le pasó a un aldeano y que puede importarle a su vida social. El
+ * aldeano solo avisa: qué significa eso lo decide `Society` (`sim/social.ts`).
+ */
+export type LifeEvent =
+  | { kind: 'turno'; id: number }
+  | { kind: 'golpe'; id: number }
+  | { kind: 'herido'; id: number; x: number; y: number }
+  | { kind: 'trabajo'; id: number; tile: number };
 
 export interface VillagerContext {
   world: World;
@@ -69,6 +80,24 @@ export interface VillagerContext {
   onFood: (amount: number, x: number, y: number) => void;
   /** Un prop dejó de existir y hay que borrarlo del render. */
   onPropCleared: (tile: number) => void;
+  /** Para la vida social. No cambia nada de la simulación. */
+  onLife: (event: LifeEvent) => void;
+}
+
+/**
+ * Lo que se guarda de un aldeano. No se guarda qué estaba haciendo: al cargar
+ * arranca quieto y decide de nuevo, que es más robusto que revivir un viaje a
+ * medias hacia un trabajo que quizás ya no existe.
+ */
+export interface VillagerSave {
+  id: number;
+  tile: number;
+  /** Adentro de la cabaña o de una torreta: al cargar arranca en la cabaña. */
+  inside: boolean;
+  hp: number;
+  woundedDays: number;
+  resting: boolean;
+  servedNight: boolean;
 }
 
 type State = 'idle' | 'walking' | 'working';
@@ -85,9 +114,9 @@ type Intent =
   | 'turret';
 
 class Villager implements Target {
+  /** Fijo durante toda la partida, a diferencia del lugar en la lista. */
+  readonly id: number;
   readonly sprite: Phaser.GameObjects.Sprite;
-  /** Halo de la antorcha; solo se ve de noche y solo en guardias. */
-  private readonly torchLight: Phaser.GameObjects.Image;
   private readonly torch: Phaser.GameObjects.Sprite;
 
   /** Anotado para hacer la guardia. De día no cambia nada. */
@@ -117,6 +146,16 @@ class Villager implements Target {
   private post: number | null = null;
   /** Último tile pisado, para levantar niebla una vez por tile y no por frame. */
   private lastSeenTile = -1;
+  /** Estuvo de guardia en algún momento de esta noche: mañana descansa. */
+  private servedNight = false;
+  /**
+   * Descansa de la guardia de anoche: pasa el día en la cabaña y no trabaja.
+   *
+   * Se fija al amanecer y se suelta al caer la noche, no al cambiar la
+   * guardia: si el jugador lo saca de la guardia a media mañana, igual
+   * descansa hasta el día siguiente. Es un hecho de anoche, no una orden.
+   */
+  private resting = false;
 
   private readonly bar: HealthBar;
   private hp = COMBAT.villagerHp;
@@ -125,7 +164,8 @@ class Villager implements Target {
   private attackIn = 0;
   private foe: Target | null = null;
 
-  constructor(scene: Phaser.Scene, tile: number) {
+  constructor(scene: Phaser.Scene, tile: number, id: number) {
+    this.id = id;
     const x = (tileX(tile) + 0.5) * TILE;
     const y = (tileY(tile) + 0.5) * TILE;
 
@@ -137,12 +177,6 @@ class Villager implements Target {
     if (scene.anims.exists(TORCH_ANIM)) {
       this.torch.play({ key: TORCH_ANIM, startFrame: Phaser.Math.Between(0, 3) });
     }
-    // Por encima del oscurecido de noche, para que abra un charco de luz.
-    this.torchLight = scene.add
-      .image(x, y, 'luz-antorcha')
-      .setDepth(11.5)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setVisible(false);
   }
 
   /** ¿Está anotado para la guardia? De día sigue siendo un aldeano más. */
@@ -174,6 +208,10 @@ class Villager implements Target {
     if (onDuty === this.onDuty) return;
 
     this.onDuty = onDuty;
+    if (onDuty) {
+      this.servedNight = true;
+      context.onLife({ kind: 'turno', id: this.id });
+    }
     // Terminó el turno (amaneció o lo desanotaron): la torreta queda para otro.
     if (!onDuty) this.post = null;
     this.sprite.setTexture(onDuty ? SKIN.guard : SKIN.villager);
@@ -221,6 +259,11 @@ class Villager implements Target {
     return this.woundedDays > 0;
   }
 
+  /** ¿Pasa el día en la cabaña por la guardia de anoche? */
+  get isResting(): boolean {
+    return this.resting && !this.wounded;
+  }
+
   /** ¿Está en condiciones de trabajar o pelear? */
   get fit(): boolean {
     return !this.wounded;
@@ -233,34 +276,62 @@ class Villager implements Target {
   }
 
   /**
-   * Pasa un día.
+   * Amanece: el que hizo guardia se queda a descansar y el herido descuenta un
+   * día de convalecencia.
    *
-   * El que llegó lastimado pero en pie se repone de un día para el otro; el que
-   * cayó necesita sus días de convalecencia. Sin lo primero, un guardia que
-   * zafó de milagro arrastraba esa vida para siempre y a la tercera noche era
-   * carne de cañón.
+   * El que llegó lastimado pero en pie ya no se repone de golpe: se cura de a
+   * poco mientras descansa (ver `rest`). El que cayó necesita sus días enteros.
    */
-  advanceHealing(): void {
-    if (!this.wounded) {
-      this.hp = COMBAT.villagerHp;
-      return;
-    }
+  startDay(): boolean {
+    this.resting = this.servedNight;
+    this.servedNight = false;
+    if (!this.wounded) return false;
 
     this.woundedDays--;
-    if (this.woundedDays > 0) return;
+    if (this.woundedDays > 0) return false;
 
     this.hp = COMBAT.villagerHp;
     this.sprite.setTexture(SKIN.villager);
     this.sprite.setFrame(unitFrame(this.sprite, this.facing, 0));
     this.idleWait = 0;
+    return true;
+  }
+
+  /** ¿Se lo ve en el mapa? Adentro de la cabaña o de una torreta, no. */
+  get visible(): boolean {
+    return !this.sheltered && !this.operating;
   }
 
   destroy(context: VillagerContext): void {
     if (this.job) context.jobs.unclaim(this.job);
     this.sprite.destroy();
     this.torch.destroy();
-    this.torchLight.destroy();
     this.bar.destroy();
+  }
+
+  toSave(): VillagerSave {
+    return {
+      id: this.id,
+      tile: this.tile,
+      inside: this.sheltered || this.operating,
+      hp: this.hp,
+      woundedDays: this.woundedDays,
+      resting: this.resting,
+      servedNight: this.servedNight,
+    };
+  }
+
+  /** Le devuelve lo guardado a un aldeano recién creado en su tile. */
+  restore(save: VillagerSave, context: VillagerContext): void {
+    this.hp = save.hp;
+    this.woundedDays = save.woundedDays;
+    this.resting = save.resting;
+    this.servedNight = save.servedNight;
+    if (this.wounded) {
+      this.sprite.setTexture('unit-villager-hurt');
+      this.sprite.setFrame(unitFrame(this.sprite, this.facing, 0));
+    }
+    if (save.inside || this.wounded) this.enterShelter(context);
   }
 
   /** Suelta el trabajo si cayó en un área que se borró. */
@@ -274,6 +345,8 @@ class Villager implements Target {
 
   update(delta: number, context: VillagerContext): void {
     this.attackIn -= delta;
+    // El descanso dura el día: a la noche ya puede volver a la guardia.
+    if (this.resting && context.isNight()) this.resting = false;
     this.updateDuty(context);
 
     // Caer herido corta cualquier cosa que estuviera haciendo.
@@ -291,6 +364,9 @@ class Villager implements Target {
     if (this.sheltered) {
       // Un herido no sale hasta curarse, pase lo que pase afuera.
       if (this.wounded) return;
+      this.rest(delta);
+      // El que hizo guardia anoche no sale en todo el día.
+      if (this.resting) return;
       // Los demás siguen guardados hasta que amanece o hasta que los anotan.
       if (context.isNight() && !this.assigned) return;
       this.leaveShelter(context);
@@ -343,6 +419,7 @@ class Villager implements Target {
         this.attackIn = COMBAT.attackSeconds;
         this.foe.hurt(COMBAT.enemyDamage * COMBAT.villagerDamageMultiplier);
         context.showImpact(this.foe.worldX, this.foe.worldY);
+        context.onLife({ kind: 'golpe', id: this.id });
       }
       this.bar.update(this.worldX, this.worldY, this.hp / COMBAT.villagerHp);
       return true;
@@ -363,6 +440,15 @@ class Villager implements Target {
     return true;
   }
 
+  /**
+   * Bajo techo se recupera de a poco. Un día entero de descanso alcanza para
+   * volver a estar entero (`REST.healDays`).
+   */
+  private rest(delta: number): void {
+    const perSecond = COMBAT.villagerHp / (DAY_CYCLE.daySeconds * REST.healDays);
+    this.hp = Math.min(COMBAT.villagerHp, this.hp + perSecond * delta);
+  }
+
   /** Lo dejaron sin vida: se retira a la cabaña a convalecer unos días. */
   private fall(context: VillagerContext): void {
     this.woundedDays = COMBAT.woundedHealDays;
@@ -377,6 +463,7 @@ class Villager implements Target {
     this.sprite.setFrame(unitFrame(this.sprite, this.facing, 0));
     this.enterShelter(context);
     context.onWounded();
+    context.onLife({ kind: 'herido', id: this.id, x: this.worldX, y: this.worldY });
   }
 
   // --- Estados -----------------------------------------------------------
@@ -388,7 +475,13 @@ class Villager implements Target {
 
     if (context.isNight()) {
       if (this.onDuty) this.takePostOrPatrol(context);
-      else this.retireForTheNight(context);
+      else this.goHome(context);
+      return;
+    }
+
+    // Al amanecer el que estuvo de guardia vuelve a la cabaña a dormir.
+    if (this.resting) {
+      this.goHome(context);
       return;
     }
 
@@ -443,10 +536,12 @@ class Villager implements Target {
       }
     }
     // Si amaneció mientras iba a dormir, a rondar o a cubrir una torreta,
-    // vuelve al trabajo.
+    // vuelve al trabajo. Salvo el que va a descansar: ese sigue hasta la cabaña.
+    const toBed = this.intent === 'shelter' && this.resting;
     if (
       (this.intent === 'shelter' || this.intent === 'patrol' || this.intent === 'turret') &&
-      !night
+      !night &&
+      !toBed
     ) {
       this.stopWalking();
       return true;
@@ -563,7 +658,8 @@ class Villager implements Target {
     if (path) this.startWalking(path, 'patrol');
   }
 
-  private retireForTheNight(context: VillagerContext): void {
+  /** Va a la cabaña y se mete: a dormir de noche, o a descansar de la guardia. */
+  private goHome(context: VillagerContext): void {
     const home = context.home();
     if (this.tile === home) {
       this.enterShelter(context);
@@ -581,7 +677,6 @@ class Villager implements Target {
     this.foe = null;
     this.sprite.setVisible(false);
     this.torch.setVisible(false);
-    this.torchLight.setVisible(false);
     this.bar.update(0, 0, 1);
     this.lastSeenTile = context.home();
   }
@@ -596,6 +691,7 @@ class Villager implements Target {
 
   /** Aplica el efecto del trabajo terminado sobre el mundo. */
   private finishJob(job: Job, context: VillagerContext): void {
+    context.onLife({ kind: 'trabajo', id: this.id, tile: job.tile });
     switch (job.kind) {
       case 'clear': {
         // El premio se lee antes de borrar el prop: depende de qué era.
@@ -633,8 +729,8 @@ class Villager implements Target {
   private updateTorch(): void {
     // El que está en la torreta no lleva antorcha: la que se ilumina es ella.
     const lit = this.onDuty && !this.sheltered && !this.operating;
+    // El halo lo pinta `NightSky` a partir de `torchLit`.
     this.torch.setVisible(lit).setPosition(this.sprite.x, this.sprite.y);
-    this.torchLight.setVisible(lit).setPosition(this.sprite.x, this.sprite.y);
   }
 
   private startWalking(path: number[], intent: Intent): void {
@@ -686,7 +782,6 @@ class Villager implements Target {
     this.foe = null;
     this.sprite.setVisible(false);
     this.torch.setVisible(false);
-    this.torchLight.setVisible(false);
     this.bar.update(0, 0, 1);
   }
 
@@ -717,6 +812,8 @@ export class VillagerManager {
   private readonly villagers: Villager[] = [];
   /** Lo que eligió el jugador. En null manda el default de media población. */
   private chosenGuards: number | null = null;
+  /** Próximo `id` de aldeano. Nunca se reusa, ni después de una muerte. */
+  private nextId = 1;
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
@@ -736,18 +833,81 @@ export class VillagerManager {
     return Math.min(this.chosenGuards, this.villagers.length);
   }
 
-  spawn(tile: number): void {
-    this.villagers.push(new Villager(this.scene, tile));
+  /** Suma un aldeano y devuelve su `id`. */
+  spawn(tile: number): number {
+    const villager = new Villager(this.scene, tile, this.nextId++);
+    this.villagers.push(villager);
+    this.applyGuards();
+    return villager.id;
+  }
+
+
+  toSave(): { villagers: VillagerSave[]; chosenGuards: number | null; nextVillagerId: number } {
+    return {
+      villagers: this.villagers.map((v) => v.toSave()),
+      chosenGuards: this.chosenGuards,
+      nextVillagerId: this.nextId,
+    };
+  }
+
+  /**
+   * Vuelve a poblar la aldea desde una partida guardada. El orden importa: los
+   * primeros de la lista son los anotados para la guardia (`applyGuards`).
+   */
+  restore(
+    saves: VillagerSave[],
+    chosenGuards: number | null,
+    nextId: number,
+    context: VillagerContext,
+  ): void {
+    this.nextId = nextId;
+    for (const save of saves) {
+      const villager = new Villager(this.scene, save.tile, save.id);
+      villager.restore(save, context);
+      this.villagers.push(villager);
+    }
+    this.chosenGuards = chosenGuards;
     this.applyGuards();
   }
 
-  /** Se lleva a un aldeano: lo usa el hambre. Devuelve false si no quedaba ninguno. */
-  removeOne(context: VillagerContext): boolean {
+  /** Se lleva a un aldeano: lo usa el hambre. Devuelve su `id`, o null si no quedaba ninguno. */
+  removeOne(context: VillagerContext): number | null {
     const victim = this.villagers.pop();
-    if (!victim) return false;
+    if (!victim) return null;
     victim.destroy(context);
     this.applyGuards();
-    return true;
+    return victim.id;
+  }
+
+  /** El aldeano visible más cercano a un punto del mundo, o null. Es el click del jugador. */
+  villagerAt(x: number, y: number, withinPixels: number): number | null {
+    let best: number | null = null;
+    let bestGap = withinPixels;
+    for (const villager of this.villagers) {
+      if (!villager.visible) continue;
+      const gap = pixelDistance(x, y, villager.worldX, villager.worldY);
+      if (gap > bestGap) continue;
+      bestGap = gap;
+      best = villager.id;
+    }
+    return best;
+  }
+
+  /** Dónde está un aldeano y si se lo ve, o null si ya no está. */
+  positionOf(id: number): { x: number; y: number; visible: boolean } | null {
+    const villager = this.villagers.find((v) => v.id === id);
+    if (!villager) return null;
+    return { x: villager.worldX, y: villager.worldY, visible: villager.visible };
+  }
+
+  /** Los de guardia afuera y enteros cerca de un punto, del más cercano al más lejano. */
+  defendersNear(x: number, y: number, withinPixels: number, except: number): number[] {
+    return this.villagers
+      .filter((v) => v.id !== except && v.defending)
+      .map((v) => ({ id: v.id, gap: pixelDistance(x, y, v.worldX, v.worldY) }))
+      .filter((v) => v.gap <= withinPixels)
+      .sort((a, b) => a.gap - b.gap)
+      .map((v) => v.id);
   }
 
   /** Cuántos hacen la guardia de noche. Se recorta solo si no alcanza la gente. */
@@ -766,14 +926,18 @@ export class VillagerManager {
     return this.villagers.filter((v) => v.wounded).length;
   }
 
-  /** Cuántos están en condiciones de trabajar. */
-  get fitCount(): number {
-    return this.villagers.filter((v) => v.fit).length;
+  /** Cuántos pasan el día descansando de la guardia de anoche. */
+  get restingCount(): number {
+    return this.villagers.filter((v) => v.isResting).length;
   }
 
-  /** Pasa un día de convalecencia para todos los heridos. */
-  advanceHealing(): void {
-    for (const villager of this.villagers) villager.advanceHealing();
+  /** Amanece: los de la guardia se quedan a descansar y los heridos mejoran. Devuelve los que se curaron. */
+  startDay(): number[] {
+    const healed: number[] = [];
+    for (const villager of this.villagers) {
+      if (villager.startDay()) healed.push(villager.id);
+    }
+    return healed;
   }
 
   /** ¿Algún guardia reservó este puesto, esté yendo o ya adentro? */
