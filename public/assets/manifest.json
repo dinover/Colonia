@@ -727,6 +727,25 @@
       ],
       "uiScale": 2,
       "notes": "one centred object per frame with a dark outline of its own colour; replaces ui-icons.png"
+    },
+    "titulo.png": {
+      "frameW": 192,
+      "frameH": 57,
+      "cols": 1,
+      "rows": 1,
+      "transparent": true,
+      "drawScale": "integer, x3 to x5",
+      "smoothing": false,
+      "notes": "title logo, the word COLONIA. Palisade: wooden planks on a stone footing, joined by a bronze band at mid height; a sheaf of three wheat ears rises behind the first O and the I is a torch. The wheat and the flame rise 21 px above the letters, so centre the word on the bottom 36 px, not on the whole image. Pixel font on a 2 px grid; no semi-transparent pixels, the glow behind it comes from the game."
+    },
+    "icono.png": {
+      "frameW": 32,
+      "frameH": 32,
+      "cols": 1,
+      "rows": 1,
+      "transparent": true,
+      "use": "favicon (link rel=\"icon\" type=\"image/png\" sizes=\"32x32\")",
+      "notes": "C of wood over stone with a fire inside; reads at 16x16"
     }
   },
   "notes": [

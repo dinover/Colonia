@@ -61,6 +61,8 @@ export class BootScene extends Phaser.Scene {
     this.load.image('ui-panel', 'ui-panel.png');
     this.load.spritesheet('ui-boton', 'ui-boton.png', { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet('ui-iconos', 'ui-iconos.png', { frameWidth: 16, frameHeight: 16 });
+    // Logo de la tanda 6: si falta, el título sale con letras.
+    this.load.image('titulo', 'titulo.png');
   }
 
   /**

@@ -201,7 +201,7 @@ export class Society {
   // --- Altas y bajas -----------------------------------------------------
 
   /** Llega alguien. Se conoce con todos los que ya están, sin historia previa. */
-  arrive(id: number, day: number, how: 'fundador' | 'llego' | 'comprado'): void {
+  arrive(id: number, day: number, how: 'fundador' | 'llego' | 'comprado' | 'rescate'): void {
     this.today = day;
     const person: Person = {
       id,
@@ -232,6 +232,7 @@ export class Society {
 
     if (how === 'fundador') this.write(`${person.name} empieza la aldea`);
     else if (how === 'llego') this.write(`${person.name} llega a vivir a la aldea: la despensa estaba llena`);
+    else if (how === 'rescate') this.write(`${person.name} se muda a la aldea vacía`);
     else this.write(`${person.name} llega a la aldea`);
   }
 
@@ -856,7 +857,7 @@ export class Society {
       case 'hambre':
         return 'pasó hambre';
       case 'oleada':
-        return m.note === 'última' ? 'resistió la última oleada' : `resistió la oleada ${m.note ?? ''}`.trim();
+        return m.note === 'última' ? 'resistió la última noche' : `resistió la invasión ${m.note ?? ''}`.trim();
       case 'guardia-corta':
         return 'sintió que la guardia no alcanzaba';
       case 'amistad':

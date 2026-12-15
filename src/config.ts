@@ -256,32 +256,45 @@ export const STARTING_FOOD: Record<Difficulty, number> = {
 };
 
 /**
- * Oleadas. TUNE
+ * Invasiones. TUNE
  *
- * La primera llega en la noche 10, unos 25 minutos de juego: alcanza para
- * armar el campo y un par de torretas. Con la noche 20 de antes, la primera
- * hora no pasaba nada. La última (la 7ª) cae en la noche 28: una partida
- * entera dura alrededor de 70 minutos.
+ * El tamaño sale de la aldea: la mitad de la población menos uno. Si da menos
+ * de `minSize`, esa noche no viene nadie. Así el jugador ve que crecer atrae
+ * enemigos: el que compra mucha gente al principio los tiene enseguida, y el
+ * que crece despacio tiene tiempo de armarse.
+ *
+ * No todas las noches son de riesgo: el calendario alterna tramos de riesgo y
+ * de calma sorteados con la semilla (`riskRuns` y `calmRuns`, en noches),
+ * así puede haber dos o tres invasiones seguidas y después un respiro. La
+ * noche anterior a la última es siempre de calma.
+ *
+ * Ganar es aguantar hasta el amanecer de la noche `finalNight`, la del jefe:
+ * una partida entera dura alrededor de 70 minutos.
  */
 export const WAVES = {
-  firstWaveNight: 10,
-  /** Multiplicador de frecuencia/tamaño por dificultad. */
+  villagersPerEnemy: 2,
+  discount: 1,
+  minSize: 2,
+  /** Multiplicador del tamaño por dificultad. En fácil hace falta más gente para atraerlos. */
   scale: { facil: 0.7, normal: 1, dificil: 1.4 } as Record<Difficulty, number>,
-  /** Cada cuántas noches vuelve a haber oleada, después de la primera. */
-  everyNights: 3,
-  /** Enemigos de la primera oleada. */
-  baseSize: 2,
-  /** Cuántos se suman por cada oleada que pasa. */
-  growthPerWave: 1,
-  /**
-   * Qué oleada es la última. Sobrevivirla, con la cabaña en pie hasta el
-   * amanecer, es ganar la partida. Se cuenta en oleadas y no en noches para que
-   * tocar `firstWaveNight` o `everyNights` no deje la victoria en una noche sin
-   * oleada.
-   */
-  finalWave: 7,
-  /** La última oleada trae este múltiplo de enemigos, además del jefe. */
+  riskRuns: [1, 1, 2, 2, 3],
+  calmRuns: [1, 1, 2],
+  finalNight: 28,
+  /** La última noche trae este múltiplo de enemigos, además del jefe, y nunca menos de `finalMin`. */
   finalWaveScale: 1.3,
+  finalMin: 4,
+};
+
+/**
+ * Segunda chance. Si la aldea se queda sin nadie y no alcanza la plata para
+ * comprar un aldeano, al rato se muda alguien solo. Hace todo al doble (camina,
+ * trabaja, pelea y se cura) y trae algo de comida, para no morirse de hambre
+ * antes de la primera cosecha. Pasa cada vez que la aldea quede vacía. TUNE
+ */
+export const RESCUE = {
+  delaySeconds: 4,
+  pace: 2,
+  food: 24,
 };
 
 /**

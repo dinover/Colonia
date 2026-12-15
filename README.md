@@ -31,20 +31,25 @@ dificultad y la semilla, o se sigue la partida guardada con *Continuar*. Con
 - **Rueda**: zoom
 - `ESC`: cancelar lo que se está dibujando o volver al modo normal; si no hay
   nada que cancelar, abre la pausa
-- Botón `II` arriba a la derecha: pausa, con *Guardar*, *Guardar y salir* y
-  *Salir sin guardar*
-- `M` o el botón de arriba a la derecha: silenciar el juego (queda guardado)
-- `P` o el botón *Prioridades* a la izquierda: despliega el panel de
-  prioridades de trabajo
-- `L` o el botón *Registro* a la derecha: lo que fue pasando en la aldea. El
-  botón marca un punto si hay algo nuevo
+- Todo se maneja desde la barra de abajo, que tiene tres partes:
+  - **La aldea**, a la izquierda: oro, aldeanos, comida y cómo van los campos,
+    y el botón para comprar un aldeano (`C`).
+  - **Las órdenes**, en el medio: cultivo (`A`), camino (`R`), torreta (`T`)
+    y borrar (`B`). Son modos: dicen qué hace el botón izquierdo, y volver a
+    apretar uno vuelve a cultivo. Abajo, *Prioridades* (`P`) y *Registro*
+    (`L`) abren un cajón encima de la barra; el del registro marca un punto si
+    hay algo nuevo.
+  - **La noche**, a la derecha: qué noche es y cómo está la aldea, la vida de
+    la cabaña, cuánto falta para que cambie el día y los guardias de noche, con
+    `−` y `+` (también con las teclas).
+- En el borde derecho de la barra: `II` para la pausa (*Guardar*, *Guardar y
+  salir* y *Salir sin guardar*, y la semilla de la partida) y `M` para
+  silenciar el juego (queda guardado)
+- Pasando el mouse por un botón aparece qué hace. En ventanas angostas los
+  botones de órdenes quedan solo con el ícono y la tecla, y la barra pasa a dos
+  renglones
 - Click sobre un aldeano (con *Cultivo*): su ficha, con nombre, ánimo, amigos
-  y lo que más recuerda. Se cierra con la cruz o con `ESC
-- Barra de acciones abajo al centro: cultivo (`A`), camino (`R`), torreta
-  (`T`), borrar (`B`), guardias de noche con `−` y `+` (también con las teclas)
-  y comprar aldeano (`C`). Los primeros cuatro son modos: dicen qué hace el
-  botón izquierdo, y volver a apretar uno vuelve a cultivo. Pasando el mouse
-  por un botón aparece qué hace
+  y lo que más recuerda. Se cierra con la cruz o con `ESC`
 
 ## Cómo se juega
 
@@ -93,20 +98,30 @@ el botón se cambia cuántos hacen la guardia.
 trabaja el campo, y adentro se cura de a poco de lo que le hayan pegado. A la
 noche ya puede volver a salir. Si se lo saca de la guardia de día, igual
 descansa hasta el día siguiente: lo que cuenta es que trabajó anoche. Por eso
-la guardia no sale gratis, y conviene rotarla o achicarla las noches sin
-oleada. El panel de la oleada dice cuántos descansan.
+la guardia no sale gratis, y conviene rotarla o achicarla las noches
+tranquilas. La parte de la noche, en la barra, dice cuántos descansan.
 
-A partir de la noche 10, y después cada 3 noches, viene una oleada. Los enemigos
-aparecen en la oscuridad del borde del mapa (se los ve venir por los ojos), cruzan
+**Una aldea grande hace ruido, y el ruido atrae enemigos.** La parte de la
+noche, en la barra de abajo, dice qué noche es y cómo está la aldea: *en calma* si esa noche no
+viene nadie, *bulliciosa* si viene una invasión. Cuántos vienen y qué noches
+no se dice: hay que aprenderlo jugando.
+
+Los enemigos aparecen en la oscuridad del borde del mapa (se los ve venir por los ojos), cruzan
 el río a nado y van derecho a voltear la cabaña; solo se desvían si se cruzan de
 frente con un aldeano. Los guardias salen a interceptarlos. Un aldeano que cae no
 muere: queda herido un par de días y recién después vuelve a trabajar. Estar
 adentro de la cabaña protege, así que mandar a todos de guardia es tan mala idea
 como no mandar a nadie. **Si la cabaña se queda sin vida, se terminó la partida.**
 
-Son 7 oleadas. La última, en la noche 28, es más grande y trae un **jefe**: si
-al amanecer la cabaña sigue en pie, **se gana**. Una partida entera dura unos 70
-minutos.
+La noche 28 es la última y siempre viene: más grande, y con un **jefe**. Si al
+amanecer la cabaña sigue en pie, **se gana**. La noche anterior es siempre
+tranquila. Una partida entera dura unos 70 minutos.
+
+**Si la aldea se queda sin nadie** y no alcanza la plata para comprar un
+aldeano, al rato se muda alguien solo («¡Qué desastre!»). Trae un poco de
+comida y hace todo al doble: camina, trabaja, pelea y se cura más rápido. Pasa
+cada vez que la aldea quede vacía, así que la partida solo se pierde si cae la
+cabaña.
 
 Las torretas pegan el triple que un aldeano y de lejos, pero **no disparan
 solas**: necesitan un guardia adentro. El que la opera se mete en la torreta —
@@ -150,8 +165,10 @@ Andando:
   llena
 - Guardado en el navegador (al amanecer, al cerrar y desde la pausa) y menú de
   pausa; *Continuar* en el título
-- 7 oleadas desde la noche 10 y después cada 3, creciendo de tamaño; la última
-  con un jefe
+- Invasiones que crecen con la aldea, con rachas de noches agitadas y de calma;
+  la noche 28 con un jefe
+- Segunda chance: con la aldea vacía y sin plata se muda un aldeano que hace
+  todo al doble
 - Combate cuerpo a cuerpo con barras de vida, chispazo y destello blanco al
   golpear; los enemigos vadean el río, van a voltear la cabaña y se desvían solo
   si se cruzan a alguien, y al caer se deshacen en humo
@@ -159,6 +176,8 @@ Andando:
 - Torretas: se ubican con el mouse, cuestan plata, ocupan 2x2 y disparan
   virotes solo si un guardia se mete adentro a manejarlas. Cada guardia reserva
   su torreta, así que se reparten una por cabeza
+- Logo pixelart en el título (tanda 6: empalizada de madera, trigo y antorcha)
+  y el mismo emblema como ícono de la pestaña
 - Pantalla de título (dificultad y semilla), victoria al pasar la última oleada,
   derrota si cae la cabaña, y cartel final con resumen y "jugar otra vez"
 - Noche oscura de verdad, con luz solo alrededor de antorchas, torretas y la
@@ -167,6 +186,8 @@ Andando:
   temblor de cámara cuando golpean la cabaña; brasas, luciérnagas y humo de
   chimenea
 - Vida de la cabaña siempre a la vista en el HUD
+- Interfaz con letra pixelart (Press Start 2P) para que se vea del mismo mundo
+  que el mapa
 - Sonido sintetizado, sin archivos: golpes, virotes, muertes, cuerno de oleada,
   cosecha, compra, golpes a la cabaña, amanecer, victoria y derrota. Los
   efectos suenan desde donde pasan (más bajo y paneados si están lejos de la
@@ -178,6 +199,9 @@ Andando:
   cabaña y reloj de cuánto falta para la noche, panel de la oleada que viene,
   barra de acciones con atajos y ayuda al pasar el mouse. El título y el cartel
   final usan los mismos paneles y botones, con arte e íconos de la tanda 5
+- HUD en una sola barra abajo, con la aldea, las órdenes y la noche, y las
+  prioridades y el registro como cajones que suben de ella. Deja el mapa libre
+  arriba, por donde llegan los enemigos
 - Vida propia de los aldeanos, como experimento que **no toca el juego**: cada
   uno tiene nombre y recuerda lo que vivió desde que se fundó la aldea; se
   hacen amigos, rivales y pareja según lo que comparten (la ronda, el campo, la
@@ -203,6 +227,12 @@ Pendiente (en orden sugerido):
   que juega acelerado, normal se gana si se invierte en torretas y se pierde en
   la última noche si no; en difícil el bot pierde con la plata sin gastar. Todo
   está en `config.ts` marcado con `TUNE`.
+- **Las invasiones según la población se midieron con un solo bot**: en normal
+  gana con la cabaña a un 40%, con 13 invasiones (antes eran 7). Pero el bot
+  llega a 66 aldeanos y la última noche trae 43 enemigos: la población crece
+  mucho con la despensa llena, y eso ahora pesa doble porque atrae enemigos.
+  Hay que jugarlo y ver si conviene frenar las llegadas o poner un techo a las
+  invasiones.
 - **Falta volver a medir el balance** con el descanso de los guardias y la gente
   que llega con la despensa llena. Con la guardia por defecto en media aldea,
   ahora de día trabaja solo la otra mitad: puede que la comida ya no sobre y
@@ -273,6 +303,10 @@ render y que conviene tener presentes al reemplazarlos:
   rotando el tile), por eso no lleva sombreado direccional
 - El río tiene un solo tile de agua; para que no se note la grilla, sus dos
   cuadros se animan a contratiempo en tiles vecinos (`animateWater`)
+
+La letra de la interfaz es [Press Start 2P](https://github.com/google/fonts/tree/main/ofl/pressstart2p),
+de CodeMan38, con licencia SIL Open Font License 1.1: está en
+`public/assets/fonts/` junto con su licencia.
 
 Al reemplazarlos, mantener los nombres de archivo y el layout de frames que
 describe `public/assets/manifest.json`; el código lee todo desde ahí. Las hojas

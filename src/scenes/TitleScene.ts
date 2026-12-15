@@ -3,7 +3,7 @@ import { WAVES, type Difficulty } from '../config';
 import { Effects } from '../render/fx';
 import { randomSeedString } from '../util/rng';
 import { readSave, type SaveData } from '../save/savegame';
-import { COLOR, FONT, Panel, textStyle, UiButton } from '../ui/kit';
+import { COLOR, fitText, FONT, Panel, textStyle, UiButton } from '../ui/kit';
 
 /**
  * Pantalla de título.
@@ -27,6 +27,37 @@ export class TitleScene extends Phaser.Scene {
 
   constructor() {
     super('title');
+  }
+
+  /**
+   * El logo de Claude Design (`titulo.png`, tanda 6). Es pixelart: va a la
+   * escala entera más grande que entre en el ancho, entre x2 y x5, para que
+   * los píxeles queden parejos.
+   *
+   * El trigo y la llama de la I suben 21 px por encima de las letras, así que
+   * lo que se centra en `y` es la palabra (los 36 px de abajo), no la imagen.
+   */
+  private logo(x: number, y: number): Phaser.GameObjects.Image {
+    const image = this.add.image(x, y, 'titulo');
+    const fit = Math.floor((this.scale.width - 40) / image.width);
+    const wordCenter = (image.height - 18) / image.height;
+    return image.setScale(Phaser.Math.Clamp(fit, 2, 5)).setOrigin(0.5, wordCenter);
+  }
+
+  /** El título de antes, con letras: queda mientras no llegue el logo. */
+  private textTitle(x: number, y: number): Phaser.GameObjects.Text {
+    return this.add
+      .text(x, y, 'COLONIA', {
+        fontFamily: FONT.display,
+        // Múltiplo de 8, la grilla de la letra.
+        fontSize: '64px',
+        resolution: 2,
+        color: '#f4c860',
+        stroke: '#2a1408',
+        strokeThickness: 12,
+      })
+      .setOrigin(0.5)
+      .setShadow(0, 6, '#000000', 10, true, true);
   }
 
   create(): void {
@@ -58,19 +89,7 @@ export class TitleScene extends Phaser.Scene {
         blendMode: Phaser.BlendModes.ADD,
       });
 
-    const title = this.add
-      .text(cx, height * 0.3, 'COLONIA', {
-        fontFamily: FONT.display,
-        fontSize: '96px',
-        resolution: 2,
-        letterSpacing: 6,
-        fontStyle: 'bold',
-        color: '#f4c860',
-        stroke: '#2a1408',
-        strokeThickness: 12,
-      })
-      .setOrigin(0.5)
-      .setShadow(0, 6, '#000000', 10, true, true);
+    const title = this.textures.exists('titulo') ? this.logo(cx, height * 0.3) : this.textTitle(cx, height * 0.3);
     this.tweens.add({
       targets: title,
       y: title.y - 6,
@@ -80,14 +99,19 @@ export class TitleScene extends Phaser.Scene {
       ease: 'Sine.easeInOut',
     });
 
-    this.add
+    const fit = width - 32;
+    // El logo ya se ajusta al ancho en `logo()`; el de letras se achica acá.
+    if (title instanceof Phaser.GameObjects.Text) fitText(title, fit);
+    const subtitle = this.add
       .text(
         cx,
-        height * 0.3 + 64,
-        `cultivá de día · resistí de noche · aguantá ${WAVES.finalWave} oleadas`,
-        textStyle(17, { fontFamily: FONT.display, fontStyle: 'italic', color: COLOR.muted }),
+        // Debajo de lo que baje el título, sea el de letras o el logo.
+        height * 0.3 + Math.max(56, title.displayHeight * (1 - title.originY) + 18),
+        `cultivá de día · resistí de noche · aguantá ${WAVES.finalNight} noches`,
+        textStyle(17, { color: COLOR.muted }),
       )
       .setOrigin(0.5);
+    fitText(subtitle, fit);
 
     // Las opciones van en un panel: sueltas sobre el fondo parecían un formulario.
     const rowY = height * 0.58;
@@ -129,9 +153,10 @@ export class TitleScene extends Phaser.Scene {
         onClick: () => this.resume(save),
       });
       resume.setSelected(true);
-      this.add
-        .text(cx, rowY + 176, this.describeSave(save), textStyle(12, { color: COLOR.muted }))
-        .setOrigin(0.5);
+      fitText(
+        this.add.text(cx, rowY + 176, this.describeSave(save), textStyle(12, { color: COLOR.muted })).setOrigin(0.5),
+        fit,
+      );
       new UiButton(this, cx, rowY + 218, {
         width: 200,
         height: 36,
@@ -139,9 +164,12 @@ export class TitleScene extends Phaser.Scene {
         fontSize: 15,
         onClick: () => this.begin(),
       });
-      this.add
-        .text(cx, rowY + 246, 'la guardada se reemplaza cuando se guarde la nueva', textStyle(11, { color: COLOR.faint }))
-        .setOrigin(0.5);
+      fitText(
+        this.add
+          .text(cx, rowY + 246, 'la guardada se reemplaza cuando se guarde la nueva', textStyle(11, { color: COLOR.faint }))
+          .setOrigin(0.5),
+        fit,
+      );
       this.input.keyboard?.once('keydown-ENTER', () => this.resume(save));
     } else {
       const start = new UiButton(this, cx, rowY + 140, {
@@ -156,14 +184,17 @@ export class TitleScene extends Phaser.Scene {
       this.input.keyboard?.once('keydown-ENTER', () => this.begin());
     }
 
-    this.add
-      .text(
-        cx,
-        height - 28,
-        'marcá campos y trazá caminos · poné torretas · elegí cuántos hacen guardia',
-        textStyle(12, { color: COLOR.faint }),
-      )
-      .setOrigin(0.5);
+    fitText(
+      this.add
+        .text(
+          cx,
+          height - 28,
+          'marcá campos y trazá caminos · poné torretas · elegí cuántos hacen guardia',
+          textStyle(12, { color: COLOR.faint }),
+        )
+        .setOrigin(0.5),
+      fit,
+    );
 
   }
 

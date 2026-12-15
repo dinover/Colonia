@@ -15,6 +15,7 @@ import { BOSS, COMBAT, TILE, WAVES, type Difficulty } from '../config';
 import { findPath, type PathQuery } from '../world/pathfinding';
 import { tileX, tileY } from '../world/areas';
 import { idx } from '../world/worldgen';
+import { hashSeed, Rng } from '../util/rng';
 import {
   flashHit,
   HealthBar,
@@ -262,6 +263,66 @@ class Enemy implements Target {
   }
 }
 
+/**
+ * Qué noches son de riesgo y cuántos vienen.
+ *
+ * Las noches de riesgo salen de la semilla y no del juego: el mismo mapa tiene
+ * el mismo calendario, y guardar la partida no necesita guardarlo. Cuántos
+ * vienen sí depende del juego, de la población al caer la noche.
+ */
+export class WaveCalendar {
+  /** Por noche (índice = número de noche): ¿es de riesgo? */
+  private readonly risky: boolean[] = [];
+
+  constructor(seed: string) {
+    // Rng propio: sortear el calendario no le mueve el azar a nadie más.
+    const rng = new Rng(hashSeed(`${seed}:oleadas`));
+    let night = 1;
+    let risk = true;
+    while (night < WAVES.finalNight) {
+      const run = rng.pick(risk ? WAVES.riskRuns : WAVES.calmRuns);
+      for (let i = 0; i < run && night < WAVES.finalNight; i++) this.risky[night++] = risk;
+      risk = !risk;
+    }
+    // La calma antes de la tormenta: la última noche se anuncia sola.
+    this.risky[WAVES.finalNight - 1] = false;
+    this.risky[WAVES.finalNight] = true;
+  }
+
+  get finalNight(): number {
+    return WAVES.finalNight;
+  }
+
+  isFinalNight(night: number): boolean {
+    return night === WAVES.finalNight;
+  }
+
+  isRisky(night: number): boolean {
+    return this.risky[night] === true;
+  }
+
+  /**
+   * Cuántos enemigos vienen esa noche con esa población, sin contar al jefe.
+   * Cero si la noche es de calma o si la aldea es tan chica que no llega a
+   * `minSize`. La última noche viene siempre.
+   */
+  sizeFor(night: number, population: number, difficulty: Difficulty): number {
+    if (!this.isRisky(night)) return 0;
+    const raw = Math.max(0, Math.floor(population / WAVES.villagersPerEnemy) - WAVES.discount);
+    const size = Math.round(raw * WAVES.scale[difficulty]);
+    if (this.isFinalNight(night)) return Math.max(WAVES.finalMin, Math.round(size * WAVES.finalWaveScale));
+    return size >= WAVES.minSize ? size : 0;
+  }
+
+  /** Noches que faltan para la próxima de riesgo: 0 si es esta, null si no queda ninguna. */
+  nightsUntilRisk(night: number): number | null {
+    for (let n = night; n <= WAVES.finalNight; n++) {
+      if (this.isRisky(n)) return n - night;
+    }
+    return null;
+  }
+}
+
 export class EnemyManager {
   private readonly scene: Phaser.Scene;
   private readonly enemies: Enemy[] = [];
@@ -279,53 +340,14 @@ export class EnemyManager {
     return this.lastWaveNight;
   }
 
-  /** ¿Esta noche hay oleada? Después de la última ya no viene nadie más. */
-  static hasWave(night: number): boolean {
-    if (night < WAVES.firstWaveNight || night > EnemyManager.finalNight) return false;
-    return (night - WAVES.firstWaveNight) % WAVES.everyNights === 0;
-  }
-
-  /** Número de oleada (1 la primera) de esa noche, o 0 si no hay. */
-  static waveNumber(night: number): number {
-    if (!EnemyManager.hasWave(night)) return 0;
-    return (night - WAVES.firstWaveNight) / WAVES.everyNights + 1;
-  }
-
-  /** La noche de la última oleada: pasarla con la cabaña en pie es ganar. */
-  static get finalNight(): number {
-    return WAVES.firstWaveNight + (WAVES.finalWave - 1) * WAVES.everyNights;
-  }
-
-  static isFinalNight(night: number): boolean {
-    return night === EnemyManager.finalNight;
-  }
-
-  /** Cuántos enemigos trae la oleada de esa noche, sin contar al jefe. */
-  static waveSize(night: number, difficulty: Difficulty): number {
-    const index = Math.floor((night - WAVES.firstWaveNight) / WAVES.everyNights);
-    let raw = WAVES.baseSize + index * WAVES.growthPerWave;
-    if (EnemyManager.isFinalNight(night)) raw *= WAVES.finalWaveScale;
-    return Math.max(1, Math.round(raw * WAVES.scale[difficulty]));
-  }
-
-  /** Cuántas noches faltan para la próxima oleada. */
-  static nightsUntilWave(night: number): number {
-    if (night < WAVES.firstWaveNight) return WAVES.firstWaveNight - night;
-    const since = (night - WAVES.firstWaveNight) % WAVES.everyNights;
-    return since === 0 ? 0 : WAVES.everyNights - since;
-  }
-
   /**
-   * Larga la oleada de la noche, si toca.
+   * Larga una invasión de `size` enemigos, más el jefe si `boss`. Cuántos y
+   * cuándo lo decide `WaveCalendar`.
    *
    * `spawnPoint` la pone la escena, que es la que sabe qué terreno hay; devuelve
    * null si no encontró dónde, y en ese caso el enemigo simplemente no aparece.
    */
-  startNight(night: number, difficulty: Difficulty, spawnPoint: () => number | null): number {
-    if (!EnemyManager.hasWave(night)) return 0;
-
-    const size = EnemyManager.waveSize(night, difficulty);
-    const boss = EnemyManager.isFinalNight(night);
+  startNight(night: number, size: number, boss: boolean, spawnPoint: () => number | null): number {
     let spawned = 0;
     for (let i = 0; i < size + (boss ? 1 : 0); i++) {
       const tile = spawnPoint();

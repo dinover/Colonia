@@ -98,6 +98,8 @@ export interface VillagerSave {
   woundedDays: number;
   resting: boolean;
   servedNight: boolean;
+  /** Multiplicador de todo lo que hace (ver `RESCUE`). Falta en partidas viejas: es 1. */
+  pace?: number;
 }
 
 type State = 'idle' | 'walking' | 'working';
@@ -164,8 +166,12 @@ class Villager implements Target {
   private attackIn = 0;
   private foe: Target | null = null;
 
-  constructor(scene: Phaser.Scene, tile: number, id: number) {
+  /** Fijo como el id: 1 para todos, `RESCUE.pace` para el que llegó a la aldea vacía. */
+  readonly pace: number;
+
+  constructor(scene: Phaser.Scene, tile: number, id: number, pace = 1) {
     this.id = id;
+    this.pace = pace;
     const x = (tileX(tile) + 0.5) * TILE;
     const y = (tileY(tile) + 0.5) * TILE;
 
@@ -318,6 +324,7 @@ class Villager implements Target {
       woundedDays: this.woundedDays,
       resting: this.resting,
       servedNight: this.servedNight,
+      pace: this.pace,
     };
   }
 
@@ -344,6 +351,9 @@ class Villager implements Target {
   }
 
   update(delta: number, context: VillagerContext): void {
+    // El que se mudó a la aldea vacía vive más rápido: caminar, trabajar,
+    // pelear y curarse salen todos de este delta.
+    delta *= this.pace;
     this.attackIn -= delta;
     // El descanso dura el día: a la noche ya puede volver a la guardia.
     if (this.resting && context.isNight()) this.resting = false;
@@ -834,8 +844,8 @@ export class VillagerManager {
   }
 
   /** Suma un aldeano y devuelve su `id`. */
-  spawn(tile: number): number {
-    const villager = new Villager(this.scene, tile, this.nextId++);
+  spawn(tile: number, pace = 1): number {
+    const villager = new Villager(this.scene, tile, this.nextId++, pace);
     this.villagers.push(villager);
     this.applyGuards();
     return villager.id;
@@ -862,7 +872,7 @@ export class VillagerManager {
   ): void {
     this.nextId = nextId;
     for (const save of saves) {
-      const villager = new Villager(this.scene, save.tile, save.id);
+      const villager = new Villager(this.scene, save.tile, save.id, save.pace ?? 1);
       villager.restore(save, context);
       this.villagers.push(villager);
     }

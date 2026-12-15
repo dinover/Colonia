@@ -12,7 +12,7 @@ import {
   TILE,
   TURRET,
   VILLAGER,
-  WAVES,
+  RESCUE,
   ZOOM,
   type Difficulty,
 } from '../config';
@@ -31,7 +31,7 @@ import { JOB_KINDS, JobBoard, type JobKind } from '../sim/jobs';
 import { VillagerManager, type LifeEvent, type VillagerContext } from '../sim/villagers';
 import { Society, type Decision, type SocietyHooks } from '../sim/social';
 import { Bubbles } from '../render/bubbles';
-import { EnemyManager, type EnemyContext } from '../sim/enemies';
+import { EnemyManager, WaveCalendar, type EnemyContext } from '../sim/enemies';
 import { TurretManager, type TurretContext } from '../sim/turrets';
 import type { Target } from '../sim/combat';
 import { FlowField } from '../world/flowfield';
@@ -94,6 +94,10 @@ export class GameScene extends Phaser.Scene {
   private originalProp!: Uint8Array;
   /** El jugador eligió salir sin guardar: al cerrar la página no se autoguarda. */
   private skipAutosave = false;
+  /** Qué noches son de riesgo: sale de la semilla, no se guarda. */
+  private waves!: WaveCalendar;
+  /** Segundos que lleva la aldea vacía y sin plata para comprar a nadie. */
+  private emptyFor = 0;
   /** Vida de los aldeanos. En null si el experimento está apagado (`SOCIAL.enabled`). */
   private society: Society | null = null;
   private societyHooks!: SocietyHooks;
@@ -105,7 +109,6 @@ export class GameScene extends Phaser.Scene {
   private readonly stats: RunStats = {
     days: 1,
     wavesSurvived: 0,
-    totalWaves: WAVES.finalWave,
     enemiesKilled: 0,
     foodHarvested: 0,
     population: 0,
@@ -184,6 +187,7 @@ export class GameScene extends Phaser.Scene {
     this.setupDrawing();
     this.setupSimulation();
     this.setupSociety(seed);
+    this.waves = new WaveCalendar(seed);
     this.animateWater();
     this.revealCircle(this.world.cabin.x + 1, this.world.cabin.y + 1, INITIAL_REVEAL);
     if (data.save) {
@@ -229,6 +233,7 @@ export class GameScene extends Phaser.Scene {
     this.enemies.update(seconds, this.enemyContext, (x, y, boss) => this.onEnemyKilled(x, y, boss));
     this.turrets.update(seconds, this.turretContext);
     this.society?.update(seconds, this.societyHooks);
+    this.checkEmptyVillage(seconds);
 
     // El trigo que maduró en este tick genera trabajo de cosecha.
     for (const tile of this.crops.update(seconds)) this.jobs.refresh(tile);
@@ -554,19 +559,20 @@ export class GameScene extends Phaser.Scene {
    * adonde estaba el jugador.
    */
   private startWave(night: number): void {
-    this.society?.nightfall(night, EnemyManager.hasWave(night), this.villagers.guardCount);
-    const spawned = this.enemies.startNight(night, this.colony.difficulty, () =>
-      this.enemySpawnPoint(),
-    );
+    const population = this.villagers.count;
+    const size = this.waves.sizeFor(night, population, this.colony.difficulty);
+    const boss = this.waves.isFinalNight(night);
+    this.society?.nightfall(night, size > 0, this.villagers.guardCount);
+    if (size === 0 && !boss) return;
+    const spawned = this.enemies.startNight(night, size, boss, () => this.enemySpawnPoint());
     if (spawned === 0) return;
 
     this.audio?.play('cuerno');
     const ui = this.ui();
-    if (EnemyManager.isFinalNight(night)) {
+    if (boss) {
       ui?.announce('LA ÚLTIMA NOCHE', `${spawned - 1} enemigos y su jefe vienen por la aldea`, '#ff6a50');
     } else {
-      const wave = EnemyManager.waveNumber(night);
-      ui?.announce(`OLEADA ${wave} DE ${WAVES.finalWave}`, `${spawned} enemigos vienen por la aldea`, '#ff8a6a');
+      ui?.announce('INVASIÓN', `${spawned} enemigos vienen por la aldea`, '#ff8a6a');
     }
     this.lookAtWave();
   }
@@ -598,30 +604,33 @@ export class GameScene extends Phaser.Scene {
     this.enemies.clear();
     const healed = this.villagers.startDay();
     const arrived = !this.defeated && this.welcomeNewcomer();
-    const survived = EnemyManager.hasWave(day - 1) && !this.defeated;
+    const night = day - 1;
+    const final = this.waves.isFinalNight(night);
+    // Hubo invasión si anoche salió alguien: el calendario solo dice que era
+    // de riesgo, y una aldea chica pasa esas noches sin que venga nadie.
+    const invaded = this.enemies.lastWave === night && !this.defeated;
+    if (invaded) this.stats.wavesSurvived++;
     this.society?.dawn({
       day,
-      waveSurvived: survived ? EnemyManager.waveNumber(day - 1) : 0,
-      finalWave: survived && EnemyManager.isFinalNight(day - 1),
+      waveSurvived: invaded ? this.stats.wavesSurvived : 0,
+      finalWave: invaded && final,
       food: this.colony.foodReport(this.villagers.count).status,
       healed,
     });
     if (arrived) this.comment('llegada');
     // Cada amanecer queda guardado: si se cierra la pestaña sin querer, se
     // pierde como mucho un día. El de la victoria no, la partida termina ahí.
-    if (!EnemyManager.isFinalNight(day - 1)) this.saveGame();
+    if (!final) this.saveGame();
 
-    const night = day - 1;
-    if (EnemyManager.hasWave(night) && !this.defeated) {
-      this.stats.wavesSurvived = EnemyManager.waveNumber(night);
+    if (final && !this.defeated) {
+      this.ui()?.announce('AMANECE', 'la aldea sobrevivió', '#f4c860');
+      this.audio?.play('victoria');
+      this.time.delayedCall(END_DELAY_MS, () => this.endGame(true));
+      return;
+    }
+    if (invaded) {
       if (arrived) this.ui()?.flash('la despensa estaba llena · llegó alguien a vivir a la aldea');
-      if (EnemyManager.isFinalNight(night)) {
-        this.ui()?.announce('AMANECE', 'la aldea sobrevivió', '#f4c860');
-        this.audio?.play('victoria');
-        this.time.delayedCall(END_DELAY_MS, () => this.endGame(true));
-        return;
-      }
-      this.ui()?.announce('AMANECE', `la aldea resistió la oleada ${this.stats.wavesSurvived}`, '#f4e07a');
+      this.ui()?.announce('AMANECE', 'la aldea resistió la invasión', '#f4e07a');
       this.audio?.play('amanecer');
       return;
     }
@@ -852,7 +861,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.ui()?.setGuards(this.villagers.guardCount, this.villagers.count);
     // Solo da para comentario si se viene una oleada: el resto del tiempo es rutina.
-    if (EnemyManager.nightsUntilWave(this.colony.day) <= 1) {
+    if ((this.waves.nightsUntilRisk(this.colony.day) ?? Infinity) <= 1) {
       this.comment(delta > 0 ? 'guardiaSube' : 'guardiaBaja');
     }
   }
@@ -908,6 +917,33 @@ export class GameScene extends Phaser.Scene {
     this.society?.decision(kind, this.colony.day, this.societyHooks);
   }
 
+  /** Cuántos enemigos vendrían esta noche con la aldea como está ahora. */
+  private invasionTonight(): number {
+    return this.waves.sizeFor(this.colony.day, this.villagers.count, this.colony.difficulty);
+  }
+
+  /**
+   * Segunda chance: con la aldea vacía y sin plata para comprar a nadie, al
+   * rato se muda alguien que hace todo al doble y trae algo de comida. Si
+   * alcanza la plata no pasa: comprar es decisión del jugador.
+   */
+  private checkEmptyVillage(seconds: number): void {
+    if (this.ended || this.defeated || this.villagers.count > 0 || this.colony.canBuyVillager()) {
+      this.emptyFor = 0;
+      return;
+    }
+    this.emptyFor += seconds;
+    if (this.emptyFor < RESCUE.delaySeconds) return;
+    this.emptyFor = 0;
+
+    const id = this.villagers.spawn(this.homeTile, RESCUE.pace);
+    this.colony.food += RESCUE.food;
+    this.society?.arrive(id, this.colony.day, 'rescate');
+    this.audio?.play('compra');
+    const name = this.society?.nameOf(id) ?? 'Alguien';
+    this.ui()?.flash(`${name}: «¡Qué desastre!» · se muda a la aldea vacía y trabaja al doble`);
+  }
+
   /** Click sin arrastre sobre el mapa: si cae sobre un aldeano, abre su ficha y devuelve true. */
   private pickVillager(pointer: Phaser.Input.Pointer): boolean {
     if (!this.society) return false;
@@ -954,7 +990,7 @@ export class GameScene extends Phaser.Scene {
     const sky = skyAt(
       this.colony.phase,
       this.colony.phaseProgress,
-      EnemyManager.hasWave(this.colony.day),
+      this.enemies.count > 0 || this.invasionTonight() > 0,
     );
     this.sky.update(this.cameras.main, sky, (fn) => {
       this.villagers.forEachLight((x, y) => fn(x, y, LIGHT_RADIUS.torch));
@@ -991,14 +1027,15 @@ export class GameScene extends Phaser.Scene {
     }
     ui.setCanBuy(this.colony.canBuyVillager());
     ui.setGuards(this.villagers.guardCount, this.villagers.count);
-    const nightsToWave = EnemyManager.nightsUntilWave(this.colony.day);
     ui.setThreat({
       enemies: this.enemies.count,
       wounded: this.villagers.woundedCount,
       resting: this.villagers.restingCount,
-      nightsToWave,
-      nextWave: EnemyManager.waveNumber(this.colony.day + nightsToWave),
-      totalWaves: WAVES.finalWave,
+      night: this.colony.day,
+      finalNight: this.waves.finalNight,
+      // La invasión se decide al caer la noche: después, comprar gente ya no
+      // trae a nadie más, y lo que haya en el mapa lo cuenta `enemies`.
+      coming: !this.colony.isNight && this.invasionTonight() > 0,
     });
     ui.setCabin(this.cabinHp / COMBAT.cabinHp);
   }

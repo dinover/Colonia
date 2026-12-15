@@ -15,14 +15,47 @@ import Phaser from 'phaser';
 import { soundFor } from '../audio/sound';
 
 /**
- * Letras. Serif para lo que se lee de lejos (títulos, números grandes) y una
- * sans limpia para el texto chico: la monoespaciada de antes era lo que más
- * hacía ver al HUD como una consola.
+ * Letras: Press Start 2P (OFL, `public/assets/fonts`), la misma para todo, para
+ * que la interfaz sea del mismo pixelart que el mapa. La Palatino de antes
+ * hacía ver al HUD como de otro juego, y Pixelify Sans se descartó porque su 5
+ * es igual a la S. La carga `main.ts` antes de arrancar Phaser; si falla,
+ * queda la sans del sistema.
  */
+const PIXEL = '"Press Start 2P", "Trebuchet MS", "Segoe UI", sans-serif';
 export const FONT = {
-  display: '"Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif',
-  body: '"Trebuchet MS", "Segoe UI", Tahoma, sans-serif',
+  display: PIXEL,
+  body: PIXEL,
 };
+
+/**
+ * Press Start 2P dibuja las mayúsculas con tilde como minúsculas: "DÍA" sale
+ * "DíA" y "Úrsula", "úrsula". Se les saca la tilde a todos los textos, en
+ * un solo lugar para que los nuevos lo hereden. La Ñ queda: sin la tilde es
+ * otra palabra, y aunque salga chica se lee.
+ */
+const PLAIN_CAPS: Record<string, string> = { Á: 'A', É: 'E', Í: 'I', Ó: 'O', Ú: 'U' };
+const plainCaps = (value: string) => value.replace(/[ÁÉÍÓÚ]/g, (c) => PLAIN_CAPS[c]);
+const originalSetText = Phaser.GameObjects.Text.prototype.setText;
+Phaser.GameObjects.Text.prototype.setText = function (this: Phaser.GameObjects.Text, value: string | string[]) {
+  const fixed = Array.isArray(value) ? value.map(plainCaps) : typeof value === 'string' ? plainCaps(value) : value;
+  return originalSetText.call(this, fixed);
+};
+
+/**
+ * Tamaño real de la letra para un tamaño pedido. Los llamados siguen pidiendo
+ * los tamaños de la letra de antes y acá se traducen: Press Start 2P está
+ * dibujada en una grilla de 8 px y solo queda nítida en múltiplos de 8. El
+ * texto corrido va a 12, que despareja apenas algún píxel pero se lee mucho
+ * mejor que a 8; los rótulos chicos sí van a 8.
+ */
+export function pixelSize(size: number): number {
+  if (size <= 11) return 8;
+  if (size <= 15) return 12;
+  if (size <= 20) return 16;
+  if (size <= 30) return 24;
+  if (size <= 50) return 32;
+  return 40;
+}
 
 /** Colores de la interfaz: madera oscura, pergamino y oro, nada saturado. */
 export const COLOR = {
@@ -45,15 +78,41 @@ export function textStyle(
   size: number,
   extra: Phaser.Types.GameObjects.Text.TextStyle = {},
 ): Phaser.Types.GameObjects.Text.TextStyle {
+  const px = pixelSize(size);
   return {
-    fontFamily: size >= 18 ? FONT.display : FONT.body,
-    fontSize: `${size}px`,
+    fontFamily: FONT.body,
+    fontSize: `${px}px`,
     color: COLOR.ink,
     // Con `pixelArt: true` el texto se escala sin suavizar: a doble resolución
     // se ve nítido y no pixelado.
     resolution: 2,
     ...extra,
+    // La letra es de una línea pegada a la otra: sin aire, los párrafos se apelmazan.
+    lineSpacing: Math.max(extra.lineSpacing ?? 0, Math.round(px / 2)),
+    // No trae negrita ni cursiva: el navegador las inventaría engordando o
+    // inclinando los píxeles. Los títulos se distinguen por tamaño y color.
+    fontStyle: '',
+    // Ya es monoespaciada y con aire entre letras: separarlas más rompe la grilla.
+    letterSpacing: 0,
   };
+}
+
+/**
+ * Baja el texto de tamaño en tamaño de la grilla hasta que entre en `maxWidth`.
+ * Esta letra es el doble de ancha que la de antes: una línea que entra en una
+ * ventana grande puede no entrar en una angosta. Por debajo de 8 no baja.
+ */
+export function fitText(text: Phaser.GameObjects.Text, maxWidth: number): Phaser.GameObjects.Text {
+  // El tamaño de arranque queda guardado: un texto que cambia vuelve a probar
+  // desde ahí, si no un mensaje largo lo dejaría chico para siempre.
+  const start = (text.getData('fitBase') as number | undefined) ?? parseInt(String(text.style.fontSize), 10);
+  text.setData('fitBase', start);
+  for (const px of [40, 32, 24, 16, 12, 8]) {
+    if (px > start) continue;
+    text.setFontSize(px);
+    if (text.width <= maxWidth) break;
+  }
+  return text;
 }
 
 /** Cuadros de `ui-iconos.png`, en el orden del pedido de la tanda 5. */
@@ -268,6 +327,8 @@ export class UiButton extends Phaser.GameObjects.Container {
   private readonly keyText: Phaser.GameObjects.Text | null = null;
   private readonly iconImage: Phaser.GameObjects.Image | null = null;
   private readonly options: ButtonOptions;
+  /** Ancho que le queda al texto: `setLabel` lo vuelve a ajustar a esto. */
+  private labelRoom = 0;
   private hovered = false;
   // No se llama `active`: ese campo es de GameObject y apagarlo frena el objeto.
   private selected = false;
@@ -294,14 +355,20 @@ export class UiButton extends Phaser.GameObjects.Container {
 
     const hasDetail = options.detail !== undefined;
     this.labelText = scene.add
-      .text(hasDetail ? -width / 2 + 12 + indent : indent / 2, 0, options.label, textStyle(size, { fontStyle: 'bold' }))
+      .text(hasDetail ? -width / 2 + 12 + indent : indent / 2, 0, options.label, textStyle(size))
       .setOrigin(hasDetail ? 0 : 0.5, 0.5)
       .setShadow(0, 1, '#000000', 0, false, true);
     this.add(this.labelText);
+    // La tecla va en la esquina de arriba: en un botón alto no choca con el
+    // texto, que va centrado, y no hace falta dejarle lugar al costado.
+    const keyBeside = options.hotkey !== undefined && height < 34;
+    // Lo que queda para el texto: el botón menos el ícono, el borde y la tecla.
+    this.labelRoom = width - indent - (keyBeside ? 30 : 16) - (hasDetail ? 60 : 0);
+    fitText(this.labelText, this.labelRoom);
 
     if (hasDetail) {
       this.detailText = scene.add
-        .text(width / 2 - (options.hotkey ? 22 : 12), 0, options.detail ?? '', textStyle(size, { color: COLOR.gold }))
+        .text(width / 2 - (keyBeside ? 22 : 12), 0, options.detail ?? '', textStyle(size, { color: COLOR.gold }))
         .setOrigin(1, 0.5);
       this.add(this.detailText);
     }
@@ -357,7 +424,7 @@ export class UiButton extends Phaser.GameObjects.Container {
   }
 
   setLabel(label: string): this {
-    this.labelText.setText(label);
+    fitText(this.labelText.setText(label), this.labelRoom);
     return this;
   }
 

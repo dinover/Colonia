@@ -167,6 +167,29 @@ Dos trampas que ya costaron una tarde:
   `enemyFlow.reachable()` antes de crearlo; si no, aparecen del otro lado de
   algo y se quedan quietos toda la noche.
 
+### Invasiones
+
+`WaveCalendar` (en `sim/enemies.ts`) separa las dos preguntas: **qué noches
+son de riesgo** sale de la semilla, con su propio `Rng`, y no se guarda;
+**cuántos vienen** sale de la población al caer la noche
+(`floor(pop / 2) - 1`, por la dificultad, y nada si da menos de `minSize`).
+`EnemyManager.startNight` ya no decide nada: recibe tamaño y jefe.
+
+- "Hubo invasión anoche" es `enemies.lastWave === noche`, no "era de riesgo":
+  una aldea chica pasa las noches de riesgo sin que venga nadie.
+- La victoria es el amanecer de `WAVES.finalNight` con la cabaña en pie, haya
+  salido o no el jefe.
+- **La regla no se muestra en ningún lado, a propósito**: ni el panel, ni un
+  tooltip, ni el cartel de la invasión, ni el README. El jugador solo ve la
+  leyenda "la aldea está en calma" o "bulliciosa", calculada con la población
+  de ahora (`GameScene.invasionTonight`), y la intuye. No agregar números.
+
+**La aldea vacía tiene segunda chance** (`GameScene.checkEmptyVillage`): sin
+nadie y sin plata para comprar, a los `RESCUE.delaySeconds` se muda un aldeano
+con `pace` 2. El `pace` multiplica el `delta` entero de `Villager.update`, así
+que todo lo que hace va al doble sin tocar cada sistema. Se guarda en
+`VillagerSave.pace`, opcional para no romper las partidas de antes.
+
 Los guardias rondan alrededor de `guardAnchors` (la cabaña, el centro de cada
 campo y cada torreta), no de todo el mapa explorado. Cuando existan más
 construcciones, cada una tiene que sumar su ancla ahí.
@@ -287,8 +310,8 @@ sembrar → cosechar → comida → comprar aldeanos, con día/noche, hambre y
 exploración. Verificado en el navegador de punta a punta.
 
 El combate y las torretas andan, y la partida tiene principio y fin: título,
-7 oleadas con jefe en la última, victoria al amanecer siguiente, derrota si cae
-la cabaña y cartel final. Las fases 1 a 4 de `PLAN-EPICO.md` están hechas: el
+invasiones según la población durante 28 noches con jefe en la última,
+victoria al amanecer siguiente, derrota si cae la cabaña y cartel final. Las fases 1 a 4 de `PLAN-EPICO.md` están hechas: el
 sonido y el arte nuevo (pedido en tandas, `PROMPT-ASSETS-TANDA-*.md`). Del arte
 falta el autotiling de los bordes entre biomas.
 
@@ -438,23 +461,58 @@ comparten el silencio.
 ### Interfaz
 
 `ui/kit.ts` tiene `Panel` y `UiButton`, que usan el HUD, el título y el cartel
-final. Con `ui-panel` y `ui-boton` (tanda 5) son nine-slice de borde 4 a
+final. El logo del título es `titulo.png` (tanda 6, la mezcla E): el trigo y la
+llama sobresalen arriba, así que `TitleScene.logo()` centra la palabra y no la
+imagen. Con `ui-panel` y `ui-boton` (tanda 5) son nine-slice de borde 4 a
 escala x2: el HUD no tiene zoom, y a x1 el píxel de la interfaz sería un tercio
 del del mapa. Si faltan las texturas se dibujan con `Graphics`, así que el
 juego arranca igual sin el arte.
 
+**La letra es Press Start 2P** (`public/assets/fonts/`, OFL), la misma para
+todo. Pixelify Sans se probó y se descartó: su 5 es igual a la S. Lo que hay
+que saber antes de tocar un texto:
+
+- `main.ts` la carga con `FontFace` **antes** de crear el juego: Phaser dibuja
+  cada texto una vez y no se entera si la fuente llega después.
+- Está dibujada en una grilla de 8 px. `textStyle(size)` recibe los tamaños de
+  la letra de antes y `pixelSize()` los lleva a 8, 12, 16, 24, 32 o 40. El 12
+  despareja algún píxel, pero a 8 el texto corrido no se leía.
+- No tiene negrita ni cursiva: `textStyle` pisa `fontStyle` con vacío, porque
+  el navegador las inventaría deformando los píxeles.
+- Es monoespaciada y el doble de ancha que una letra común: **12 px de texto
+  son 12 px por letra**. Los anchos de las zonas de la barra en `UiScene`
+  están sacados así. Todo texto que cambia o que puede no entrar pasa por
+  `fitText()`, que lo achica de tamaño en tamaño de la grilla.
+- Dibuja las mayúsculas con tilde como minúsculas ("DíA"). `kit.ts` parcha
+  `Text.setText` para sacarles la tilde a Á É Í Ó Ú en todos los textos; la Ñ
+  queda. Tampoco trae ▸ ni ▾: usar caracteres ASCII.
+
 Los íconos salen de `ui-iconos` con `iconImage()` y los cuadros de `ICON`,
 siempre a x2 (32 px): por eso solo van donde entran a ese tamaño (celdas de
-recursos, panel de oleada, barra de acciones, botón de sonido) y no en las
-filas angostas del panel del centro. `iconImage()` devuelve null sin el arte, y
+recursos, botones de órdenes, botón de sonido) y no en las filas angostas de
+la noche ni del cajón de prioridades. `iconImage()` devuelve null sin el arte, y
 quien lo usa tiene que acomodar el texto para ese caso.
 
 - `UiButton` no usa `active` para "modo prendido": ese campo es de `GameObject`
   y apagarlo frena el objeto. Es `setSelected`.
 - La posición de un botón adentro de un contenedor se saca de
   `getWorldTransformMatrix()`; `getBounds()` daba cualquier cosa.
-- En ventanas de menos de ~1050 px el panel del centro baja abajo del de
-  recursos (`layout()`), y la barra de acciones se achica entera si no entra.
+- **El HUD es una sola barra abajo** con tres zonas, cada una un contenedor
+  con el origen arriba a la izquierda: aldea, órdenes y noche, más pausa y
+  sonido en el borde. `layout()` prueba de más cómodo a más apretado: un
+  renglón con nombres en los botones de órdenes (desde ~1430 px), un renglón
+  con solo íconos (~1175), dos renglones con las órdenes abajo, y si ni así
+  entra (menos de ~770) achica la barra entera. Los botones de órdenes se
+  rehacen al cambiar entre nombre e ícono (`buildTools`), porque un
+  `UiButton` no cambia de ancho: quien los guarde tiene que volver a buscarlos
+  en `fieldButton` y compañía.
+- La barra entera tiene una zona que prende `uiHover`: sin eso, un click en un
+  hueco entre botones marcaría un campo debajo.
+- Prioridades y registro son cajones que suben arriba de su pestaña, uno a la
+  vez. Lo que flota arriba de la barra (la ayuda del modo, el aviso de `flash`
+  y la ficha) lo acomoda `placeMessages()`; el aviso sube por encima del cajón
+  abierto (`flashTop()`).
+- La semilla ya no está en pantalla: se ve en el menú de pausa.
 
 ### Cómo se midió el balance
 
