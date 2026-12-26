@@ -442,7 +442,7 @@ export class UiScene extends Phaser.Scene {
     step('+', T(25), 'mas-guardias');
   }
 
-  /** Pausa y sonido, uno arriba del otro en la punta de la barra. */
+  /** Pausa y sonido en la punta de la barra, cada uno en su tabla. */
   private buildSide(): void {
     // El silencio lo maneja el HUD solo: el sonido es uno para todo el juego y
     // no es parte de la partida. Queda guardado entre partidas.
@@ -454,11 +454,11 @@ export class UiScene extends Phaser.Scene {
       node.add(b);
       return b;
     };
-    small(T(20), smallIcon(SMALL.pausa), () => ({ title: 'Pausa', text: 'Guardar la partida o salir.', keys: ['ESC'] }), () =>
+    small(BAR.planks[0], smallIcon(SMALL.pausa), () => ({ title: 'Pausa', text: 'Guardar la partida o salir.', keys: ['ESC'] }), () =>
       this.events.emit('pausa'),
     );
     this.muteButton = small(
-      T(46),
+      BAR.planks[1],
       { key: 'ui-iconos', frame: ICON.sonido },
       () => ({ title: audio?.muted ? 'Prender el sonido' : 'Silenciar', keys: ['M'] }),
       () => {

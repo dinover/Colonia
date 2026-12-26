@@ -29,6 +29,8 @@ export const BAR = {
   height: T(HEIGHT),
   /** Centro de los dibujos y de los botones. */
   iconY: T(27),
+  /** Centro de cada una de las dos tablas, para lo que va de a dos en vertical. */
+  planks: [T(15), T(36)],
   /** Arriba de los números. */
   numberY: T(52),
   /** Más ancha que esto las piezas quedan perdidas: se centra. */
