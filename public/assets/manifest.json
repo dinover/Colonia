@@ -296,16 +296,27 @@
       "rotatable": true,
       "notes": "flat packed earth, no directional shading; every connecting edge is dirt from corner to corner, ruts at 5 and 10 px from the edge so rotated pieces line up"
     },
-    "terrain-transiciones.png": {
+    "terrain-bordes.png": {
       "frameW": 16,
       "frameH": 16,
-      "cols": 3,
-      "rows": 1,
+      "cols": 4,
+      "rows": 3,
+      "transparent": true,
       "frames": [
-        "pradera-monte-edge",
-        "pradera-cerro-edge",
-        "monte-cerro-edge"
-      ]
+        "orilla-borde-a",
+        "orilla-borde-b",
+        "orilla-esquina",
+        "orilla-rincon",
+        "monte-borde-a",
+        "monte-borde-b",
+        "monte-esquina",
+        "monte-rincon",
+        "cerro-borde-a",
+        "cerro-borde-b",
+        "cerro-esquina",
+        "cerro-rincon"
+      ],
+      "notes": "Biome edge overlays, painted over a tile of another biome. Every frame is drawn as if the spilling biome were to the north (esquina: only diagonally to the north-west; rincon: north and west at once); rotate 90, 180 or 270 degrees clockwise for the other sides and stack several on one tile when needed. Where an edge meets the left or right side of the tile it fills exactly rows 0-3 (4 px), so neighbouring frames join without a step; bordes never go past row 6, rincon reaches row/column 7 only on the diagonal. orilla goes over water (any land next to the river), monte over pradera, cerro over pradera and monte (draw cerro after monte). No directional light, so any rotation is valid. Fully transparent outside the edge, no semi-transparent pixels."
     },
     "terrain-arado.png": {
       "frameW": 16,

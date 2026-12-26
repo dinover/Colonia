@@ -21,6 +21,7 @@ import { Effects } from '../render/fx';
 import { soundFor, type Mood, type SoundBoard } from '../audio/sound';
 import { NightSky, skyAt } from '../render/nightSky';
 import { DIR, roadPiece } from '../render/roads';
+import { BORDERS_KEY, buildBorders } from '../render/borders';
 import { generateWorld, idx, inBounds, PROP, type World } from '../world/worldgen';
 import { AreaManager, tileX, tileY, type Area, type TileCheck } from '../world/areas';
 import { RoadNetwork } from '../world/roadNetwork';
@@ -78,6 +79,9 @@ export class GameScene extends Phaser.Scene {
   private colonyHooks!: ColonyHooks;
 
   private groundLayer!: Phaser.Tilemaps.TilemapLayer;
+  private borderLayer!: Phaser.Tilemaps.TilemapLayer;
+  /** Cuadro de borde de cada tile (-1 si no lleva): para reponerlo al sacar un camino. */
+  private borders!: Int16Array;
   private propLayer!: Phaser.Tilemaps.TilemapLayer;
   private areaLayer!: Phaser.Tilemaps.TilemapLayer;
   private cropLayer!: Phaser.Tilemaps.TilemapLayer;
@@ -173,6 +177,7 @@ export class GameScene extends Phaser.Scene {
     // Antes que nada: arma las texturas de antorcha que usan los aldeanos al nacer.
     this.fx = new Effects(this);
     this.buildGroundLayer();
+    this.buildBorderLayer();
     this.buildPropLayer();
     this.buildAreaLayer();
     this.buildCropLayer();
@@ -274,9 +279,9 @@ export class GameScene extends Phaser.Scene {
   // --- Capas -------------------------------------------------------------
 
   /** Crea un tilemap de una sola capa a partir de una matriz de índices. */
-  private layerFromData(data: number[][]): Phaser.Tilemaps.TilemapLayer {
+  private layerFromData(data: number[][], texture = TILESET_KEY): Phaser.Tilemaps.TilemapLayer {
     const map = this.make.tilemap({ data, tileWidth: TILE, tileHeight: TILE });
-    const tiles = map.addTilesetImage(TILESET_KEY, TILESET_KEY, TILE, TILE, 0, 0);
+    const tiles = map.addTilesetImage(texture, texture, TILE, TILE, 0, 0);
     if (!tiles) throw new Error('No se pudo registrar el tileset');
 
     const layer = map.createLayer(0, tiles, 0, 0);
@@ -317,6 +322,15 @@ export class GameScene extends Phaser.Scene {
 
     this.groundLayer = this.layerFromData(data);
     this.groundLayer.setDepth(0);
+  }
+
+  /** Los bordes entre biomas, sobre el suelo y debajo de los props. */
+  private buildBorderLayer(): void {
+    this.borders = buildBorders(this, this.world);
+    const data: number[][] = [];
+    for (let y = 0; y < MAP_H; y++) data.push(Array.from(this.borders.subarray(idx(0, y), idx(0, y) + MAP_W)));
+    this.borderLayer = this.layerFromData(data, BORDERS_KEY);
+    this.borderLayer.setDepth(0.5);
   }
 
   private buildPropLayer(): void {
@@ -1201,6 +1215,7 @@ export class GameScene extends Phaser.Scene {
     for (const t of freed) {
       const ground = this.groundLayer.putTileAt(this.groundTileFor(t), tileX(t), tileY(t), false);
       if (ground) ground.rotation = 0;
+      this.borderLayer.putTileAt(this.borders[t], tileX(t), tileY(t), false);
     }
     this.repaintRoadsAround(freed);
     this.ui()?.flash('camino borrado');
@@ -1239,6 +1254,8 @@ export class GameScene extends Phaser.Scene {
       false,
     );
     if (tile) tile.rotation = piece.rotation;
+    // El camino tapa el tile entero: el monte no se le derrama encima.
+    if (this.borders[t] !== -1) this.borderLayer.putTileAt(-1, x, y, false);
   }
 
   private forEachNeighbour(t: number, fn: (neighbour: number) => void): void {

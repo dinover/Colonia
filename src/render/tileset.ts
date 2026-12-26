@@ -14,7 +14,6 @@ const SHEETS: Array<[string, number]> = [
   ['terrain-cerro', 3],
   ['terrain-rio', 4],
   ['terrain-camino', 4],
-  ['terrain-transiciones', 3],
   ['terrain-arado', 1],
   ['crop-wheat', 4],
   ['prop-weed', 2],

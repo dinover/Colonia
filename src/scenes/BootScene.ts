@@ -8,7 +8,6 @@ const TILE_SHEETS = [
   'terrain-cerro',
   'terrain-rio',
   'terrain-camino',
-  'terrain-transiciones',
   'terrain-arado',
   'crop-wheat',
   'prop-weed',
@@ -45,6 +44,8 @@ export class BootScene extends Phaser.Scene {
     this.load.setPath('assets');
 
     for (const key of TILE_SHEETS) this.load.image(key, `${key}.png`);
+    // Bordes entre biomas: no va en el tileset, los combina `render/borders.ts`.
+    this.load.image('terrain-bordes', 'terrain-bordes.png');
     for (const key of BUILDINGS) this.load.image(key, `${key}.png`);
     for (const key of UNITS) {
       this.load.spritesheet(key, `${key}.png`, { frameWidth: 16, frameHeight: 16 });

@@ -199,6 +199,8 @@ Andando:
   cabaña y reloj de cuánto falta para la noche, panel de la oleada que viene,
   barra de acciones con atajos y ayuda al pasar el mouse. El título y el cartel
   final usan los mismos paneles y botones, con arte e íconos de la tanda 5
+- Bordes irregulares donde se tocan dos biomas, y playa de arena a los dos lados
+  del río (tanda 7)
 - HUD en una sola barra abajo, con la aldea, las órdenes y la noche, y las
   prioridades y el registro como cajones que suben de ella. Deja el mapa libre
   arriba, por donde llegan los enemigos
@@ -215,10 +217,9 @@ Andando:
 
 Pendiente (en orden sugerido):
 
-1. Autotiling de los bordes entre biomas y del agua (última tanda de arte)
-2. Construcciones: cuartel, chozas, puentes para cruzar el río
-3. Caza y animales (los sprites de ciervo y jabalí están sin usar)
-4. Jugar unas partidas con la vida de los aldeanos prendida y decidir si algo
+1. Construcciones: cuartel, chozas, puentes para cruzar el río
+2. Caza y animales (los sprites de ciervo y jabalí están sin usar)
+3. Jugar unas partidas con la vida de los aldeanos prendida y decidir si algo
    de eso pasa a afectar el juego (fase 4 de `PLAN-VIDA-ALDEANOS.md`)
 
 ### Deudas conocidas
@@ -267,6 +268,7 @@ src/
   world/flowfield.ts    distancias hasta la cabaña, para el viaje largo de los enemigos
   render/tileset.ts     combina los spritesheets sueltos en un tileset único
   render/roads.ts       elige pieza y rotación de camino según los vecinos
+  render/borders.ts     bordes irregulares donde se tocan dos biomas
   render/fx.ts          virotes, humo, temblor de cámara y partículas
   render/nightSky.ts    la oscuridad de la noche, recortada por las luces
   render/bubbles.ts     globitos con ícono sobre los aldeanos
@@ -297,8 +299,8 @@ render y que conviene tener presentes al reemplazarlos:
 
 - El cuartel, la choza y el puente (sin usar todavía) siguen con el estilo
   viejo, y el cazador, el ciervo y el jabalí siguen con 2 cuadros
-- Falta el autotiling: los bordes entre biomas y entre pasto y agua son rectos
-  y escalonados. `terrain-transiciones` sigue siendo de la v1 y no se usa
+- Los bordes entre biomas (`terrain-bordes`, tanda 7) son piezas transparentes
+  que se giran y se apilan, así que tampoco llevan sombreado direccional
 - El camino tiene 4 piezas en una sola rotación (las 4 orientaciones salen
   rotando el tile), por eso no lleva sombreado direccional
 - El río tiene un solo tile de agua; para que no se note la grilla, sus dos

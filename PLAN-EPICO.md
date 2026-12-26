@@ -11,8 +11,8 @@ pero no se puede ganar**, y al perder la pantalla se queda congelada.
 
 ---
 
-> **Estado:** fases 1 a 4 hechas y verificadas en el navegador. Del arte queda
-> el autotiling de los bordes entre biomas. Lo que cambió respecto de lo planeado: la victoria es
+> **Estado:** fases 1 a 4 hechas y verificadas en el navegador, con los
+> bordes entre biomas incluidos. Lo que cambió respecto de lo planeado: la victoria es
 > en la noche 28 y no en la 40 (primera oleada en la 10), y el balance se midió
 > con un bot que juega acelerado, no con partidas a mano.
 

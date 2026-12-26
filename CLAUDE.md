@@ -55,6 +55,7 @@ src/
   world/flowfield.ts    distancias por anchura hasta un tile, para viajes largos
   render/tileset.ts     pega los spritesheets sueltos en un tileset único de canvas
   render/roads.ts       pieza + rotación de camino según máscara de vecinos
+  render/borders.ts     bordes entre biomas: qué piezas lleva cada tile y su textura
   render/fx.ts          efectos: virotes, humo, temblor, partículas, texturas runtime
   render/nightSky.ts    oscuridad de noche con agujeros de luz, atardecer/amanecer
   audio/sound.ts        efectos y música sintetizados con Web Audio, sin archivos
@@ -86,7 +87,8 @@ Estado del mundo que ya existe y conviene reusar en vez de duplicar:
 - `AreaManager.owner`: `Int32Array`, id de campo por tile (`-1` = libre).
 - `CropField.stage`: `Uint8Array`, etapa de cultivo por tile.
 
-Orden de capas (depth): 0 suelo (el camino se pinta acá), 1 props, 2 relleno de
+Orden de capas (depth): 0 suelo (el camino se pinta acá), 0.5 bordes entre
+biomas, 1 props, 2 relleno de
 área, 3 cultivos, 5 construcciones, 6 unidades, 10 niebla, 11 oscurecido de
 noche, 12 vista previa.
 
@@ -254,6 +256,15 @@ y `turretProblem` no deja construir encima del puesto de otra.
   van pegados, toda la banda de dos tiles de ancho cae en el `default` de
   `roadPiece()`. Con el cruce de la v1, que tenía pasto en las esquinas, la
   banda parecía una escalera.
+- **Los bordes entre biomas van en su propia capa** (`GameScene.borderLayer`), no
+  pegados al suelo: así el agua se anima por debajo sola. `render/borders.ts`
+  gira y apila las piezas de `terrain-bordes` y arma un cuadro por combinación
+  que aparece en el mapa (unas 140). Precedencia: pradera < monte < cerro, y con
+  el río manda siempre la arena. Un camino tapa el borde de su tile y al
+  borrarlo se repone de `GameScene.borders`.
+- **La arena del lado de la tierra no está en la hoja**: `withBeach()` la saca
+  de la orilla cambiando la espuma por arena mojada. Si la hoja trae una cuarta
+  fila, usa esa.
 - **Las hojas de terreno se cargan como imagen entera**, sin cuadros: las corta
   `Tileset`. Para usar un tile fuera del mapa (el ícono del botón Camino),
   `iconImage()` le agrega el cuadro a la textura la primera vez.
@@ -312,8 +323,8 @@ exploración. Verificado en el navegador de punta a punta.
 El combate y las torretas andan, y la partida tiene principio y fin: título,
 invasiones según la población durante 28 noches con jefe en la última,
 victoria al amanecer siguiente, derrota si cae la cabaña y cartel final. Las fases 1 a 4 de `PLAN-EPICO.md` están hechas: el
-sonido y el arte nuevo (pedido en tandas, `PROMPT-ASSETS-TANDA-*.md`). Del arte
-falta el autotiling de los bordes entre biomas.
+sonido y el arte nuevo (pedido en tandas, `PROMPT-ASSETS-TANDA-*.md`), con los
+bordes entre biomas incluidos.
 
 El guardado también está, con menú de pausa y *Continuar* en el título.
 
