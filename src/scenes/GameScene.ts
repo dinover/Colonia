@@ -85,8 +85,7 @@ export class GameScene extends Phaser.Scene {
 
   private groundLayer!: Phaser.Tilemaps.TilemapLayer;
   private borderLayer!: Phaser.Tilemaps.TilemapLayer;
-  /** Cuadro de borde de cada tile (-1 si no lleva): para reponerlo al sacar un camino. */
-  private borders!: Int16Array;
+  private roadLayer!: Phaser.Tilemaps.TilemapLayer;
   private propLayer!: Phaser.Tilemaps.TilemapLayer;
   private areaLayer!: Phaser.Tilemaps.TilemapLayer;
   private cropLayer!: Phaser.Tilemaps.TilemapLayer;
@@ -183,6 +182,7 @@ export class GameScene extends Phaser.Scene {
     this.fx = new Effects(this);
     this.buildGroundLayer();
     this.buildBorderLayer();
+    this.buildRoadLayer();
     this.buildPropLayer();
     this.buildAreaLayer();
     this.buildCropLayer();
@@ -302,7 +302,7 @@ export class GameScene extends Phaser.Scene {
     return data;
   }
 
-  /** Tile de terreno que le corresponde a una posición, sin camino encima. */
+  /** Tile de terreno que le corresponde a una posición. */
   private groundTileFor(i: number): number {
     const v = this.world.variant[i];
     switch (this.world.biome[i]) {
@@ -332,11 +332,17 @@ export class GameScene extends Phaser.Scene {
 
   /** Los bordes entre biomas, sobre el suelo y debajo de los props. */
   private buildBorderLayer(): void {
-    this.borders = buildBorders(this, this.world);
+    const borders = buildBorders(this, this.world);
     const data: number[][] = [];
-    for (let y = 0; y < MAP_H; y++) data.push(Array.from(this.borders.subarray(idx(0, y), idx(0, y) + MAP_W)));
+    for (let y = 0; y < MAP_H; y++) data.push(Array.from(borders.subarray(idx(0, y), idx(0, y) + MAP_W)));
     this.borderLayer = this.layerFromData(data, BORDERS_KEY);
     this.borderLayer.setDepth(0.5);
+  }
+
+  /** Los caminos, sobre el suelo y sus bordes: donde la pieza no tiene tierra se ven ellos. */
+  private buildRoadLayer(): void {
+    this.roadLayer = this.layerFromData(this.filledData(-1));
+    this.roadLayer.setDepth(0.6);
   }
 
   private buildPropLayer(): void {
@@ -1225,17 +1231,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * Levanta un trazo de camino y devuelve el suelo original donde no pasa
+   * Levanta un trazo de camino y deja a la vista el suelo donde no pasa
    * otro. Los props que se pavimentaron no vuelven: esa tierra ya quedó
    * despejada.
    */
   private deleteRoad(stroke: number): void {
     const freed = this.roads.remove(stroke);
-    for (const t of freed) {
-      const ground = this.groundLayer.putTileAt(this.groundTileFor(t), tileX(t), tileY(t), false);
-      if (ground) ground.rotation = 0;
-      this.borderLayer.putTileAt(this.borders[t], tileX(t), tileY(t), false);
-    }
+    for (const t of freed) this.roadLayer.putTileAt(-1, tileX(t), tileY(t), false);
     this.repaintRoadsAround(freed);
     this.ui()?.flash('camino borrado');
   }
@@ -1266,15 +1268,13 @@ export class GameScene extends Phaser.Scene {
     if (inBounds(x - 1, y) && this.road[idx(x - 1, y)]) mask |= DIR.w;
 
     const piece = roadPiece(mask);
-    const tile = this.groundLayer.putTileAt(
+    const tile = this.roadLayer.putTileAt(
       this.tileset.at('terrain-camino', piece.frame),
       x,
       y,
       false,
     );
     if (tile) tile.rotation = piece.rotation;
-    // El camino tapa el tile entero: el monte no se le derrama encima.
-    if (this.borders[t] !== -1) this.borderLayer.putTileAt(-1, x, y, false);
   }
 
   private forEachNeighbour(t: number, fn: (neighbour: number) => void): void {

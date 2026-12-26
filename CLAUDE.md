@@ -90,9 +90,8 @@ Estado del mundo que ya existe y conviene reusar en vez de duplicar:
 - `AreaManager.owner`: `Int32Array`, id de campo por tile (`-1` = libre).
 - `CropField.stage`: `Uint8Array`, etapa de cultivo por tile.
 
-Orden de capas (depth): 0 suelo (el camino se pinta acá), 0.5 bordes entre
-biomas, 1 props, 2 relleno de
-área, 3 cultivos, 5 construcciones, 6 unidades, 10 niebla, 11 oscurecido de
+Orden de capas (depth): 0 suelo, 0.5 bordes entre biomas, 0.6
+caminos, 1 props, 2 relleno de área, 3 cultivos, 5 construcciones, 6 unidades, 10 niebla, 11 oscurecido de
 noche, 12 vista previa.
 
 ### Cómo encajan las piezas de la simulación
@@ -275,12 +274,16 @@ y `turretProblem` no deja construir encima del puesto de otra.
   van pegados, toda la banda de dos tiles de ancho cae en el `default` de
   `roadPiece()`. Con el cruce de la v1, que tenía pasto en las esquinas, la
   banda parecía una escalera.
+- **El pasto de `terrain-camino` se saca al armar el tileset** (`withoutGrass`
+  borra todo píxel más verde que rojo) y el camino va en su propia capa
+  (`GameScene.roadLayer`): en las esquinas se ve el suelo real, borde de bioma
+  incluido. Pintado sobre el suelo, llevaba verde de pradera a la arena y a la
+  roca. Si la hoja se rehace, la tierra no puede tener píxeles verdosos.
 - **Los bordes entre biomas van en su propia capa** (`GameScene.borderLayer`), no
   pegados al suelo: así el agua se anima por debajo sola. `render/borders.ts`
   gira y apila las piezas de `terrain-bordes` y arma un cuadro por combinación
   que aparece en el mapa (unas 140). Precedencia: pradera < monte < cerro, y con
-  el río manda siempre la arena. Un camino tapa el borde de su tile y al
-  borrarlo se repone de `GameScene.borders`.
+  el río manda siempre la arena.
 - **La arena del lado de la tierra no está en la hoja**: `withBeach()` la saca
   de la orilla cambiando la espuma por arena mojada. Si la hoja trae una cuarta
   fila, usa esa.

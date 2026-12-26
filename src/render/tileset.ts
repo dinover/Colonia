@@ -24,9 +24,33 @@ const SHEETS: Array<[string, number]> = [
   ['overlay-highlight-invalid', 1],
 ];
 
+/** Hojas que traen el pasto pintado alrededor de lo suyo. */
+const ON_GRASS = new Set(['terrain-camino']);
+
 const COLUMNS = 8;
 
 export const TILESET_KEY = 'tileset';
+
+/**
+ * La hoja sin sus verdes, para que en su lugar se vea el suelo que haya abajo.
+ * Con el pasto puesto, un camino en la playa o en el cerro llevaba esquinas de
+ * pradera. La tierra es siempre más roja que verde, así que alcanza con eso.
+ */
+function withoutGrass(sheet: HTMLImageElement): CanvasImageSource {
+  const canvas = document.createElement('canvas');
+  canvas.width = sheet.width;
+  canvas.height = sheet.height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return sheet;
+  ctx.drawImage(sheet, 0, 0);
+  const image = ctx.getImageData(0, 0, sheet.width, sheet.height);
+  const { data } = image;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 1] > data[i]) data[i + 3] = 0;
+  }
+  ctx.putImageData(image, 0, 0);
+  return canvas;
+}
 
 export class Tileset {
   /** Índice de tilemap por nombre "sheet:frame", ej. "terrain-rio:0". */
@@ -56,7 +80,8 @@ export class Tileset {
 
     let slot = 0;
     for (const [key, frames] of SHEETS) {
-      const source = scene.textures.get(key).getSourceImage() as CanvasImageSource;
+      const image = scene.textures.get(key).getSourceImage() as HTMLImageElement;
+      const source = ON_GRASS.has(key) ? withoutGrass(image) : image;
       for (let frame = 0; frame < frames; frame++) {
         const dx = (slot % COLUMNS) * TILE;
         const dy = Math.floor(slot / COLUMNS) * TILE;
