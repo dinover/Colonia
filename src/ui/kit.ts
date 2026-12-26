@@ -131,40 +131,55 @@ export const ICON = {
   mudo: 11,
 } as const;
 
-/** Lado de un ícono en pantalla: 16 px de textura a la escala de la interfaz. */
-export const ICON_SIZE = 32;
+/** Cuadros de `ui-iconos-grandes.png` (24x24), en el orden de la tanda 8. */
+export const BIG = {
+  oro: 0,
+  aldeanos: 1,
+  comidaVacia: 2,
+  comidaPoca: 3,
+  comidaBien: 4,
+  comidaLlena: 5,
+  sumar: 6,
+  cultivo: 7,
+  camino: 8,
+  torreta: 9,
+  borrar: 10,
+  prioridades: 11,
+  registro: 12,
+  guardias: 13,
+  cabana: 14,
+  cabanaDanada: 15,
+  cabanaRuinas: 16,
+  calma: 17,
+  bulliciosa: 18,
+  enemigos: 19,
+} as const;
 
-/**
- * Un ícono que no está en `ui-iconos`: el cuadro número `frame` de una tira
- * horizontal de cuadros de 16 px. El camino usa su propio tile, que se
- * reconoce mejor que cualquier dibujo.
- */
+/** Cuadros de `ui-iconos-chicos.png` (16x16). */
+export const SMALL = { limpiar: 0, arar: 1, sembrar: 2, cosechar: 3, pausa: 4 } as const;
+
+/** Un cuadro de cualquier hoja de íconos. */
 export interface IconRef {
   key: string;
   frame: number;
 }
 
+export const bigIcon = (frame: number): IconRef => ({ key: 'ui-iconos-grandes', frame });
+export const smallIcon = (frame: number): IconRef => ({ key: 'ui-iconos-chicos', frame });
+
+/** Un ícono a la escala de la interfaz. */
+export function iconImage(scene: Phaser.Scene, x: number, y: number, icon: IconRef): Phaser.GameObjects.Image {
+  return scene.add.image(x, y, icon.key, icon.frame).setScale(UI_PIXEL);
+}
+
 /**
- * Un ícono a la escala de la interfaz, o null si el arte no está: quien lo usa
- * tiene que verse bien sin él, porque sin la tanda 5 el juego igual arranca.
+ * Lo que dice un cartel de ayuda: nombre, una línea corta y las teclas. Es lo
+ * que reemplaza a los rótulos de la barra, así que el nombre va siempre.
  */
-export function iconImage(
-  scene: Phaser.Scene,
-  x: number,
-  y: number,
-  icon: number | IconRef,
-): Phaser.GameObjects.Image | null {
-  if (typeof icon === 'number') {
-    if (!scene.textures.exists('ui-iconos')) return null;
-    return scene.add.image(x, y, 'ui-iconos', icon).setScale(ICON_SIZE / 16);
-  }
-  if (!scene.textures.exists(icon.key)) return null;
-  // Las hojas de terreno se cargan como imagen entera (las corta `Tileset`), así
-  // que el cuadro se agrega acá la primera vez que alguien lo pide.
-  const texture = scene.textures.get(icon.key);
-  const name = `icono-${icon.frame}`;
-  if (!texture.has(name)) texture.add(name, 0, icon.frame * 16, 0, 16, 16);
-  return scene.add.image(x, y, icon.key, name).setScale(ICON_SIZE / 16);
+export interface Tip {
+  title: string;
+  text?: string;
+  keys?: string[];
 }
 
 export type PanelKind = 'panel' | 'boton' | 'boton-hover' | 'boton-activo' | 'boton-apagado';
@@ -179,7 +194,8 @@ const PANEL_LOOK: Record<PanelKind, { fill: number; alpha: number; light: number
 };
 
 /** Frame de `ui-boton` que corresponde a cada estado, si llega el arte. */
-const BUTTON_FRAME: Partial<Record<PanelKind, number>> = {
+const BUTTON_FRAME: Record<PanelKind, number> = {
+  panel: 0,
   boton: 0,
   'boton-hover': 1,
   'boton-activo': 2,
@@ -187,12 +203,12 @@ const BUTTON_FRAME: Partial<Record<PanelKind, number>> = {
 };
 
 /** Borde de los nine-slice, en píxeles de la textura. */
-const SLICE = 4;
+export const SLICE = 4;
 /**
  * Escala del arte de interfaz. El HUD no tiene zoom, así que un píxel de
  * textura a x1 sería un tercio del píxel del mundo y se vería de otro juego.
  */
-const UI_PIXEL = 2;
+export const UI_PIXEL = 2;
 
 /**
  * Un rectángulo con marco. Con textura es un nine-slice; sin textura se dibuja:
@@ -254,7 +270,7 @@ export class Panel extends Phaser.GameObjects.Container {
     if (this.slice) {
       this.slice.setSize(this.boxW / UI_PIXEL, this.boxH / UI_PIXEL);
       const frame = BUTTON_FRAME[this.kind];
-      if (this.kind !== 'panel' && frame !== undefined) this.slice.setFrame(frame);
+      if (this.kind !== 'panel') this.slice.setFrame(frame);
       return;
     }
 
@@ -298,18 +314,20 @@ export class Panel extends Phaser.GameObjects.Container {
   }
 }
 
+/** Color de las tiritas de `ui-etiqueta` en cada estado. */
+const TAG_STRING = 0xc99a63;
+const TAG_STRING_OFF = 0x5b524b;
+
 export interface ButtonOptions {
   width: number;
   height: number;
   label: string;
-  /** Texto chico a la derecha: un precio, un contador. */
-  detail?: string;
-  /** Letra del atajo de teclado, se muestra en la esquina. */
-  hotkey?: string;
-  /** Lo que aparece al pasar el mouse. */
-  tooltip?: string;
-  /** Cuadro de `ui-iconos`, o de otra hoja. Sin `label`, el botón es solo el ícono. */
-  icon?: number | IconRef;
+  /** Reemplaza al texto: el botón es solo el dibujo. */
+  icon?: IconRef;
+  /** El cuadrado grande de las órdenes (`ui-orden`, 64x64), que no se estira. */
+  plate?: boolean;
+  /** Precio en una etiqueta colgada abajo. En rojo si el botón está apagado. */
+  price?: string;
   fontSize?: number;
   onClick: () => void;
 }
@@ -321,10 +339,11 @@ export interface ButtonOptions {
  * un click en el botón además dibujaría un área debajo.
  */
 export class UiButton extends Phaser.GameObjects.Container {
-  private readonly bg: Panel;
+  private readonly bg: Panel | Phaser.GameObjects.Image;
   private readonly labelText: Phaser.GameObjects.Text;
-  private readonly detailText: Phaser.GameObjects.Text | null = null;
-  private readonly keyText: Phaser.GameObjects.Text | null = null;
+  private readonly tag: Phaser.GameObjects.NineSlice | null = null;
+  private readonly priceText: Phaser.GameObjects.Text | null = null;
+  private readonly strings: Phaser.GameObjects.Rectangle[] = [];
   private readonly iconImage: Phaser.GameObjects.Image | null = null;
   private readonly options: ButtonOptions;
   /** Ancho que le queda al texto: `setLabel` lo vuelve a ajustar a esto. */
@@ -342,42 +361,35 @@ export class UiButton extends Phaser.GameObjects.Container {
     const { width, height } = options;
     const size = options.fontSize ?? 15;
 
-    this.bg = new Panel(scene, 0, 0, width, height, 'boton');
+    this.bg = options.plate
+      ? scene.add.image(0, 0, 'ui-orden', 0).setScale(UI_PIXEL)
+      : new Panel(scene, 0, 0, width, height, 'boton');
     this.add(this.bg);
 
-    // El ícono va a la izquierda y corre el texto; si no hay texto, va centrado.
-    if (options.icon !== undefined) {
-      const alone = options.label === '';
-      this.iconImage = iconImage(scene, alone ? 0 : -width / 2 + 4 + ICON_SIZE / 2, 0, options.icon);
-      if (this.iconImage) this.add(this.iconImage);
+    if (options.icon) {
+      this.iconImage = iconImage(scene, 0, 0, options.icon);
+      this.add(this.iconImage);
     }
-    const indent = this.iconImage && options.label !== '' ? ICON_SIZE + 4 : 0;
 
-    const hasDetail = options.detail !== undefined;
     this.labelText = scene.add
-      .text(hasDetail ? -width / 2 + 12 + indent : indent / 2, 0, options.label, textStyle(size))
-      .setOrigin(hasDetail ? 0 : 0.5, 0.5)
+      .text(0, 0, options.label, textStyle(size))
+      .setOrigin(0.5)
       .setShadow(0, 1, '#000000', 0, false, true);
     this.add(this.labelText);
-    // La tecla va en la esquina de arriba: en un botón alto no choca con el
-    // texto, que va centrado, y no hace falta dejarle lugar al costado.
-    const keyBeside = options.hotkey !== undefined && height < 34;
-    // Lo que queda para el texto: el botón menos el ícono, el borde y la tecla.
-    this.labelRoom = width - indent - (keyBeside ? 30 : 16) - (hasDetail ? 60 : 0);
+    this.labelRoom = width - 16;
     fitText(this.labelText, this.labelRoom);
 
-    if (hasDetail) {
-      this.detailText = scene.add
-        .text(width / 2 - (keyBeside ? 22 : 12), 0, options.detail ?? '', textStyle(size, { color: COLOR.gold }))
-        .setOrigin(1, 0.5);
-      this.add(this.detailText);
-    }
-
-    if (options.hotkey) {
-      this.keyText = scene.add
-        .text(width / 2 - 5, -height / 2 + 3, options.hotkey, textStyle(10, { color: COLOR.muted }))
-        .setOrigin(1, 0);
-      this.add(this.keyText);
+    if (options.price !== undefined) {
+      // La etiqueta cuelga del botón a la altura de los números de la barra. Sus
+      // tiritas miden dos píxeles y no llegan: se alargan con estas.
+      this.strings = [0, 1].map(() => scene.add.rectangle(0, height / 2, UI_PIXEL, 10, TAG_STRING).setOrigin(0, 0));
+      this.add(this.strings);
+      this.tag = scene.add
+        .nineslice(0, height / 2 + 22, 'ui-etiqueta', 0, 32, 12, SLICE, SLICE, SLICE, SLICE)
+        .setScale(UI_PIXEL);
+      this.priceText = scene.add.text(0, height / 2 + 25, '', textStyle(16)).setOrigin(0.5);
+      this.add([this.tag, this.priceText]);
+      this.setPrice(options.price);
     }
 
     this.setSize(width, height);
@@ -405,10 +417,6 @@ export class UiButton extends Phaser.GameObjects.Container {
     scene.add.existing(this);
   }
 
-  get tooltip(): string | undefined {
-    return this.options.tooltip;
-  }
-
   /** Lo mismo que un click: lo usan los atajos de teclado. */
   press(): void {
     if (!this.visible) return;
@@ -428,8 +436,14 @@ export class UiButton extends Phaser.GameObjects.Container {
     return this;
   }
 
-  setDetail(detail: string): this {
-    this.detailText?.setText(detail);
+  setPrice(price: string): this {
+    if (!this.tag || !this.priceText || this.priceText.text === price) return this;
+    this.priceText.setText(price);
+    // En píxeles de textura: el texto más el borde de cada lado.
+    const width = Math.round(this.priceText.width / UI_PIXEL) + SLICE * 2 + 2;
+    this.tag.setSize(width, 12);
+    // Van en la tercera columna de cada lado, como en la hoja.
+    this.strings.forEach((s, i) => (s.x = (i === 0 ? 2 - width / 2 : width / 2 - 3) * UI_PIXEL));
     return this;
   }
 
@@ -459,9 +473,17 @@ export class UiButton extends Phaser.GameObjects.Container {
         : this.hovered
           ? 'boton-hover'
           : 'boton';
-    this.bg.setKind(kind);
+    if (this.bg instanceof Panel) this.bg.setKind(kind);
+    else {
+      // Una orden elegida se ve elegida aunque no alcance la plata: es lo que
+      // va a hacer el mouse. Que no alcanza lo dice el precio en rojo.
+      this.bg.setFrame(this.selected ? BUTTON_FRAME['boton-activo'] : BUTTON_FRAME[kind]);
+    }
     this.labelText.setColor(this.disabled ? COLOR.faint : this.selected ? COLOR.gold : COLOR.ink);
-    this.detailText?.setColor(this.disabled ? COLOR.faint : COLOR.gold);
-    this.iconImage?.setAlpha(this.disabled ? 0.45 : 1);
+    if (this.disabled && !this.selected) this.iconImage?.setTint(0x6e6864);
+    else this.iconImage?.clearTint();
+    this.tag?.setFrame(this.disabled ? 1 : 0);
+    for (const s of this.strings) s.setFillStyle(this.disabled ? TAG_STRING_OFF : TAG_STRING);
+    this.priceText?.setColor(this.disabled ? COLOR.bad : COLOR.ink);
   }
 }

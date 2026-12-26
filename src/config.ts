@@ -321,6 +321,22 @@ export const BOSS = {
 export const DAY_CYCLE = { daySeconds: 90, nightSeconds: 60 };
 
 /**
+ * Interfaz. La barra casi no tiene texto y las palabras están en los carteles,
+ * así que la demora es un equilibrio: menos de un segundo molesta al que pasa
+ * de largo, y más hace creer que no hay ayuda. Con un cartel abierto, pasar al
+ * de al lado no espera. TUNE
+ */
+export const HUD = {
+  tooltipDelayMs: 1000,
+  /** Cuánto después de cerrarse un cartel el siguiente todavía sale al toque. */
+  tooltipWarmMs: 300,
+  /** Cuánto queda la ayuda de cada modo arriba de la barra. */
+  hintMs: 5000,
+  /** La primera de la partida queda más: es la que enseña a mover el mapa. */
+  firstHintMs: 12000,
+};
+
+/**
  * Sonido. Todo se sintetiza en `audio/sound.ts`, no hay archivos. TUNE
  *
  * La música va bastante por debajo de los efectos: está para dar clima, y si

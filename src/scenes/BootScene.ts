@@ -62,6 +62,21 @@ export class BootScene extends Phaser.Scene {
     this.load.image('ui-panel', 'ui-panel.png');
     this.load.spritesheet('ui-boton', 'ui-boton.png', { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet('ui-iconos', 'ui-iconos.png', { frameWidth: 16, frameHeight: 16 });
+    // La barra de la aldea (tanda 8): ver `ui/bar.ts` y `ui/help.ts`.
+    for (const key of ['ui-barra', 'ui-poste', 'ui-cielo-marco', 'ui-vida', 'ui-ayuda', 'ui-ayuda-punta', 'ui-tecla']) {
+      this.load.image(key, `${key}.png`);
+    }
+    for (const [key, frameWidth, frameHeight] of [
+      ['ui-orden', 32, 32],
+      ['ui-iconos-grandes', 24, 24],
+      ['ui-iconos-chicos', 16, 16],
+      ['ui-cielo', 56, 32],
+      ['ui-astros', 12, 12],
+      ['ui-etiqueta', 16, 12],
+      ['ui-marcas', 8, 8],
+    ] as const) {
+      this.load.spritesheet(key, `${key}.png`, { frameWidth, frameHeight });
+    }
     // Logo de la tanda 6: si falta, el título sale con letras.
     this.load.image('titulo', 'titulo.png');
   }

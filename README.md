@@ -31,23 +31,23 @@ dificultad y la semilla, o se sigue la partida guardada con *Continuar*. Con
 - **Rueda**: zoom
 - `ESC`: cancelar lo que se está dibujando o volver al modo normal; si no hay
   nada que cancelar, abre la pausa
-- Todo se maneja desde la barra de abajo, que tiene tres partes:
-  - **La aldea**, a la izquierda: oro, aldeanos, comida y cómo van los campos,
-    y el botón para comprar un aldeano (`C`).
-  - **Las órdenes**, en el medio: cultivo (`A`), camino (`R`), torreta (`T`)
-    y borrar (`B`). Son modos: dicen qué hace el botón izquierdo, y volver a
-    apretar uno vuelve a cultivo. Abajo, *Prioridades* (`P`) y *Registro*
-    (`L`) abren un cajón encima de la barra; el del registro marca un punto si
-    hay algo nuevo.
-  - **La noche**, a la derecha: qué noche es y cómo está la aldea, la vida de
-    la cabaña, cuánto falta para que cambie el día y los guardias de noche, con
-    `−` y `+` (también con las teclas).
-- En el borde derecho de la barra: `II` para la pausa (*Guardar*, *Guardar y
-  salir* y *Salir sin guardar*, y la semilla de la partida) y `M` para
-  silenciar el juego (queda guardado)
-- Pasando el mouse por un botón aparece qué hace. En ventanas angostas los
-  botones de órdenes quedan solo con el ícono y la tecla, y la barra pasa a dos
-  renglones
+- Todo se maneja desde la barra de abajo. Cada pieza es un dibujo con su número,
+  y al dejar el mouse encima un segundo aparece un cartel que dice qué es, qué
+  hace y con qué tecla. De izquierda a derecha:
+  - **Lo que tengo**: oro, aldeanos y comida, y el botón para sumar un aldeano
+    (`C`). La canasta se llena o se vacía según cómo esté la despensa, y una
+    marca sobre los aldeanos avisa si hay heridos o gente descansando.
+  - **Lo que hago**: cultivo (`A`), camino (`R`), torreta (`T`) y borrar
+    (`B`). Son modos: dicen qué hace el botón izquierdo, y volver a apretar uno
+    vuelve a cultivo. Al lado, prioridades (`P`, con cuántos trabajos esperan)
+    y registro (`L`, con un lacre si hay algo nuevo) abren un cajón.
+  - **Lo que se viene**: el cielo, donde el sol y la luna cruzan mientras pasa el
+    tiempo, y qué noche es; cómo está la aldea (farol, cuerno o enemigos); la
+    cabaña con su vida; y los guardias de noche, con `−` y `+` (también con las
+    teclas).
+- En la punta de la barra: pausa (*Guardar*, *Guardar y salir* y *Salir sin
+  guardar*, y la semilla de la partida) y sonido (`M`, queda guardado)
+- En ventanas angostas las órdenes pasan a una segunda barra, arriba de la otra
 - Click sobre un aldeano (con *Cultivo*): su ficha, con nombre, ánimo, amigos
   y lo que más recuerda. Se cierra con la cruz o con `ESC`
 
@@ -99,12 +99,12 @@ trabaja el campo, y adentro se cura de a poco de lo que le hayan pegado. A la
 noche ya puede volver a salir. Si se lo saca de la guardia de día, igual
 descansa hasta el día siguiente: lo que cuenta es que trabajó anoche. Por eso
 la guardia no sale gratis, y conviene rotarla o achicarla las noches
-tranquilas. La parte de la noche, en la barra, dice cuántos descansan.
+tranquilas. El cartel de los aldeanos, en la barra, dice cuántos descansan.
 
-**Una aldea grande hace ruido, y el ruido atrae enemigos.** La parte de la
-noche, en la barra de abajo, dice qué noche es y cómo está la aldea: *en calma* si esa noche no
-viene nadie, *bulliciosa* si viene una invasión. Cuántos vienen y qué noches
-no se dice: hay que aprenderlo jugando.
+**Una aldea grande hace ruido, y el ruido atrae enemigos.** El emblema
+de la barra, al lado del cielo, dice cómo está: *en calma* (un farol) si esa
+noche no viene nadie, *bulliciosa* (un cuerno sonando) si viene una invasión.
+Cuántos vienen y qué noches no se dice: hay que aprenderlo jugando.
 
 Los enemigos aparecen en la oscuridad del borde del mapa (se los ve venir por los ojos), cruzan
 el río a nado y van derecho a voltear la cabaña; solo se desvían si se cruzan de
@@ -201,9 +201,9 @@ Andando:
   final usan los mismos paneles y botones, con arte e íconos de la tanda 5
 - Bordes irregulares donde se tocan dos biomas, y playa de arena a los dos lados
   del río (tanda 7)
-- HUD en una sola barra abajo, con la aldea, las órdenes y la noche, y las
-  prioridades y el registro como cajones que suben de ella. Deja el mapa libre
-  arriba, por donde llegan los enemigos
+- HUD en una sola barra abajo, con dibujos en vez de rótulos y carteles de ayuda
+  al pasar el mouse (tanda 8), y las prioridades y el registro como cajones que
+  suben de ella. Deja el mapa libre arriba, por donde llegan los enemigos
 - Vida propia de los aldeanos, como experimento que **no toca el juego**: cada
   uno tiene nombre y recuerda lo que vivió desde que se fundó la aldea; se
   hacen amigos, rivales y pareja según lo que comparten (la ronda, el campo, la
@@ -274,6 +274,8 @@ src/
   render/bubbles.ts     globitos con ícono sobre los aldeanos
   audio/sound.ts        efectos y música sintetizados con Web Audio
   ui/kit.ts             paleta, letras, panel y botón comunes a las escenas
+  ui/bar.ts             cuerpo de la barra, reparto de los lugares y el cielo
+  ui/help.ts            carteles de ayuda al pasar el mouse
   input/ShapeDrawer.ts  arrastre de rectángulo (campo) o L (camino) y vista previa
   sim/jobs.ts           bolsa de trabajos derivada del estado de los tiles
   sim/villagers.ts      aldeanos: trabajar, explorar, resguardarse, pelear

@@ -757,6 +757,233 @@
       "transparent": true,
       "use": "favicon (link rel=\"icon\" type=\"image/png\" sizes=\"32x32\")",
       "notes": "C of wood over stone with a fire inside; reads at 16x16"
+    },
+    "ui-barra.png": {
+      "frameW": 64,
+      "frameH": 60,
+      "cols": 1,
+      "rows": 1,
+      "transparent": true,
+      "slice": {
+        "left": 16,
+        "middle": [
+          16,
+          48
+        ],
+        "right": 16,
+        "repeat": "middle, tiled across and cut at any column"
+      },
+      "bands": {
+        "border": [
+          0,
+          7
+        ],
+        "drawing": [
+          8,
+          39
+        ],
+        "air": [
+          40,
+          42
+        ],
+        "number": [
+          43,
+          54
+        ],
+        "bottom": [
+          55,
+          59
+        ]
+      },
+      "notes": "Bar body. Left cap 0-15, middle 16-47 repeated (the last copy may be cut at any column), right cap 48-63. Rows 43-54 are the dark, quiet band for the numbers.",
+      "uiScale": 2
+    },
+    "ui-poste.png": {
+      "frameW": 8,
+      "frameH": 60,
+      "cols": 1,
+      "rows": 1,
+      "transparent": true,
+      "notes": "Separator between zones: a rope with a knot, hanging from the bronze strip. Full bar height.",
+      "uiScale": 2
+    },
+    "ui-orden.png": {
+      "frameW": 32,
+      "frameH": 32,
+      "cols": 4,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "normal",
+        "encima",
+        "elegido",
+        "apagado"
+      ],
+      "iconArea": [
+        4,
+        4,
+        24,
+        24
+      ],
+      "notes": "Square button, not stretched. The 24x24 centre is flat for the icon. On apagado the game should draw the icon desaturated and darker.",
+      "uiScale": 2
+    },
+    "ui-iconos-grandes.png": {
+      "frameW": 24,
+      "frameH": 24,
+      "cols": 5,
+      "rows": 4,
+      "transparent": true,
+      "frames": [
+        "oro",
+        "aldeanos",
+        "comida-vacia",
+        "comida-poca",
+        "comida-bien",
+        "comida-llena",
+        "sumar-aldeano",
+        "cultivo",
+        "camino",
+        "torreta",
+        "borrar",
+        "prioridades",
+        "registro",
+        "guardias",
+        "cabana-entera",
+        "cabana-danada",
+        "cabana-ruinas",
+        "aldea-calma",
+        "aldea-bulliciosa",
+        "enemigos"
+      ],
+      "notes": "Icons in row order. Information pieces (oro, aldeanos, comida, animo, cabana, guardias) sit straight on the bar wood; orders sit on ui-orden.",
+      "uiScale": 2
+    },
+    "ui-cielo.png": {
+      "frameW": 56,
+      "frameH": 32,
+      "cols": 4,
+      "rows": 1,
+      "transparent": false,
+      "frames": [
+        "amanecer",
+        "dia",
+        "atardecer",
+        "noche"
+      ],
+      "notes": "Sky background, opaque, no sun or moon. Draw it first, then ui-astros, then ui-cielo-marco on top.",
+      "uiScale": 2
+    },
+    "ui-cielo-marco.png": {
+      "frameW": 56,
+      "frameH": 32,
+      "cols": 1,
+      "rows": 1,
+      "transparent": true,
+      "notes": "Frame of wood and bronze with hills and roofs along the bottom; the sun and the moon rise and set behind them. Everything else is transparent.",
+      "uiScale": 2
+    },
+    "ui-astros.png": {
+      "frameW": 12,
+      "frameH": 12,
+      "cols": 2,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "sol",
+        "luna"
+      ],
+      "path": "top-left at x = -6 + 56*t, y = 22 - 18*sin(pi*t) inside the sky, t from 0 (dawn or dusk) to 1",
+      "notes": "The mockups use that arc: the astro starts hidden behind the left hills and sets behind the right ones.",
+      "uiScale": 2
+    },
+    "ui-vida.png": {
+      "frameW": 32,
+      "frameH": 6,
+      "cols": 1,
+      "rows": 1,
+      "transparent": true,
+      "interior": [
+        1,
+        1,
+        30,
+        4
+      ],
+      "notes": "Frame of the cabin health; the 30x4 interior is transparent for the game to fill green (#9fd27a), yellow (#d9a83c) or red (#e8735f).",
+      "uiScale": 2
+    },
+    "ui-etiqueta.png": {
+      "frameW": 16,
+      "frameH": 12,
+      "cols": 2,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "normal",
+        "no-alcanza"
+      ],
+      "nineSlice": 4,
+      "notes": "Hanging price tag. Two short strings in the top corners (rows 0-1) hang it from the button; the body is rows 2-11. In the mockups it is drawn at bar row 41 and the price at row 44, width = text + 8.",
+      "uiScale": 2
+    },
+    "ui-iconos-chicos.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 5,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "limpiar",
+        "arar",
+        "sembrar",
+        "cosechar",
+        "pausa"
+      ],
+      "notes": "The first four are the rows of the prioridades drawer; pausa goes on ui-boton.",
+      "uiScale": 2
+    },
+    "ui-marcas.png": {
+      "frameW": 8,
+      "frameH": 8,
+      "cols": 3,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "herido",
+        "descansando",
+        "novedad"
+      ],
+      "notes": "Small marks drawn over an icon: herido and descansando on aldeanos (top right), novedad on registro (top right corner of the button).",
+      "uiScale": 2
+    },
+    "ui-ayuda.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 1,
+      "rows": 1,
+      "transparent": true,
+      "nineSlice": 4,
+      "notes": "Help tooltip, light parchment. Text #2b2320: name at 8 px, the short line at 6 px.",
+      "uiScale": 2
+    },
+    "ui-ayuda-punta.png": {
+      "frameW": 10,
+      "frameH": 6,
+      "cols": 1,
+      "rows": 1,
+      "transparent": true,
+      "notes": "Point of the tooltip, downwards. Draw its first row over the last row of the tooltip (1 px overlap) so the outline opens into the point.",
+      "uiScale": 2
+    },
+    "ui-tecla.png": {
+      "frameW": 12,
+      "frameH": 12,
+      "cols": 1,
+      "rows": 1,
+      "transparent": true,
+      "nineSlice": 4,
+      "notes": "Key cap inside the tooltip, to the right of the name, with the shortcut letter at 6 px in #2b2320.",
+      "uiScale": 2
     }
   },
   "notes": [

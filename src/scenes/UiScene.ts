@@ -1,10 +1,12 @@
 import Phaser from 'phaser';
-import { ARRIVAL, DAY_CYCLE, JOB_PRIORITY, STARTING_MONEY, STARTING_VILLAGERS, TURRET, VILLAGER } from '../config';
+import { ARRIVAL, DAY_CYCLE, HUD, JOB_PRIORITY, STARTING_MONEY, STARTING_VILLAGERS, TURRET, VILLAGER } from '../config';
 import type { FoodReport, FoodStatus, Phase } from '../sim/colony';
 import { JOB_KINDS, PRIORITY_LEVELS, type JobKind } from '../sim/jobs';
 import type { LogEntry, PersonCard } from '../sim/social';
 import { soundFor } from '../audio/sound';
-import { COLOR, fitText, ICON, ICON_SIZE, iconImage, Panel, textStyle, UiButton, type ButtonOptions } from '../ui/kit';
+import { arrangeBar, BAR, BarBody, barWidth, SkyClock, T, tallTexture, type Slot } from '../ui/bar';
+import { HelpTip, type TipPlace } from '../ui/help';
+import { BIG, bigIcon, COLOR, fitText, ICON, iconImage, Panel, SMALL, smallIcon, textStyle, UiButton, type Tip } from '../ui/kit';
 
 /**
  * HUD.
@@ -14,51 +16,46 @@ import { COLOR, fitText, ICON, ICON_SIZE, iconImage, Panel, textStyle, UiButton,
  * dibujada en la escena del juego termina fuera de pantalla. Esta escena tiene
  * su propia cámara sin zoom.
  *
- * Todo vive en una sola barra abajo, partida en tres zonas según lo que se
- * decide mirándolas: a la izquierda la aldea (lo que se tiene, y comprar gente),
- * al centro las órdenes (qué hacer) y a la derecha la noche (lo que viene, la
- * cabaña y los guardias). Antes eran seis paneles sueltos que tapaban el mapa
- * por todos lados; así el mapa queda libre arriba, que es por donde también
- * llegan los enemigos. Las prioridades y el registro son cajones que suben
- * desde la barra.
+ * Todo vive en una sola barra abajo, que se lee de izquierda a derecha: lo que
+ * tengo, lo que hago y lo que se viene. Cada pieza es un dibujo con su número
+ * abajo, sin rótulos: las palabras están en los carteles de `ui/help.ts`. Lo
+ * que se aprieta va en una placa de madera; lo que solo informa, apoyado en la
+ * barra. Las prioridades y el registro son cajones que suben desde su botón.
  */
 
 /** Cuánto queda en pantalla un mensaje de `flash`, en milisegundos. */
 const FLASH_MS = 2600;
 
-// Medidas pensadas para Press Start 2P, que es monoespaciada: cada letra mide
-// lo que el tamaño (12 px de texto son 12 px de ancho por letra).
-/** Alto de un renglón de la barra; en ventanas angostas las órdenes bajan a un segundo renglón de `ordersRow`. */
-const DOCK = { height: 116, ordersRow: 56, margin: 10 };
-const VILLAGE = { width: 350, cell: 112 };
-/** Zona de la noche: las barras de la cabaña y del día arrancan en `barX`. */
-const NIGHT = { width: 340, barX: 74, barWidth: 186 };
-const SIDE = { width: 56 };
-/** Botones de órdenes: con nombre si entran, y si no solo el ícono y la tecla. */
-const TOOLS = { narrow: 140, wide: 200, compact: 56, compactWide: 110, height: 40, gap: 8 };
-const TABS = { width: 190, height: 30, gap: 8 };
-const PRIORITIES = { width: 320, row: 28, button: 26, gap: 4 };
-const PRIORITIES_BODY = PRIORITIES.row * JOB_KINDS.length + 10;
-const LOG = { width: 420, pad: 12 };
-const CARD = { width: 340, pad: 14 };
+const DOCK_MARGIN = 10;
+/** Lado de los botones grandes y de los chicos. */
+const PLATE = T(32);
+const STEP = T(16);
+/** Cajón de prioridades: ícono, tres niveles y cuántos esperan. */
+const PRIORITIES = { width: 276, pad: 14, row: 42, button: 28, buttonsLeft: 76, pitch: 40 };
+const PRIORITIES_BODY = PRIORITIES.row * JOB_KINDS.length + PRIORITIES.pad * 2;
+const LOG = { width: 460, pad: 22 };
+const CARD = { width: 380, pad: 22 };
 
-const JOB_LABEL: Record<JobKind, string> = {
-  clear: 'Limpiar',
-  till: 'Arar',
-  plant: 'Sembrar',
-  harvest: 'Cosechar',
-};
-const JOB_TIP: Record<JobKind, string> = {
-  clear: 'Sacar yuyos, árboles y piedras de los campos. Da plata.',
-  till: 'Arar lo que ya está limpio.',
-  plant: 'Sembrar lo que ya está arado.',
-  harvest: 'Juntar el trigo maduro: es la comida.',
+const JOB_LOOK: Record<JobKind, { icon: number; name: string; text: string }> = {
+  clear: { icon: SMALL.limpiar, name: 'Limpiar', text: 'Sacar yuyos, árboles y piedras de los campos.' },
+  till: { icon: SMALL.arar, name: 'Arar', text: 'Arar lo que ya está limpio.' },
+  plant: { icon: SMALL.sembrar, name: 'Sembrar', text: 'Sembrar lo que ya está arado.' },
+  harvest: { icon: SMALL.cosechar, name: 'Cosechar', text: 'Juntar el trigo maduro: es la comida.' },
 };
 const LEVEL_TIP: Record<number, string> = {
-  1: 'Prioridad 1: es lo primero que hacen.',
-  2: 'Prioridad 2: después de lo que tenga 1.',
-  3: 'Prioridad 3: solo si no queda otra cosa.',
+  1: 'Es lo primero que hacen.',
+  2: 'Lo hacen después de lo que tenga 1.',
+  3: 'Solo si no queda otra cosa.',
 };
+
+const MODE_HINT: Record<Mode, string> = {
+  borrar: 'BORRAR · click sobre un campo o un camino · ESC para salir',
+  camino: 'CAMINO · arrastrá para trazarlo, dobla una vez · ESC para salir',
+  torreta: 'TORRETA · click para ubicarla · necesita un guardia que la opere · ESC para salir',
+  cultivo: 'arrastrá con el botón izquierdo para marcar un campo · botón derecho: mover · rueda: zoom',
+};
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** Qué hace el botón izquierdo del mouse sobre el mapa. */
 export type Mode = 'cultivo' | 'camino' | 'borrar' | 'torreta';
@@ -66,60 +63,72 @@ export type Mode = 'cultivo' | 'camino' | 'borrar' | 'torreta';
 type StatKey = 'money' | 'population' | 'food';
 
 interface StatCell {
-  label: Phaser.GameObjects.Text;
   value: Phaser.GameObjects.Text;
+  /** Lo que puede medir el número sin pisar al de al lado. */
+  room: number;
   last: number | null;
 }
 
-/**
- * Cómo se ve la despensa en cada estado. El amarillo de `poco` y el oro de
- * `lleno` se parecen, así que lo que los separa es el rótulo y la marca.
- */
-const FOOD_LOOK: Record<FoodStatus, { label: string; color: string }> = {
-  hambre: { label: 'HAMBRE', color: COLOR.bad },
-  poco: { label: 'POCA', color: '#e6cf4a' },
-  bien: { label: 'COMIDA', color: COLOR.good },
-  lleno: { label: 'LLENA ✦', color: '#ffd76e' },
+/** Cómo se ve la despensa en cada estado: el dibujo se llena o se vacía. */
+const FOOD_LOOK: Record<FoodStatus, { icon: number; color: string; title: string }> = {
+  hambre: { icon: BIG.comidaVacia, color: COLOR.bad, title: 'Despensa vacía' },
+  poco: { icon: BIG.comidaPoca, color: '#e6cf4a', title: 'Queda poca comida' },
+  bien: { icon: BIG.comidaBien, color: COLOR.ink, title: 'Despensa bien' },
+  lleno: { icon: BIG.comidaLlena, color: COLOR.good, title: 'Despensa llena' },
+};
+
+type Mood = 'calma' | 'bulliciosa' | 'enemigos';
+const MOOD_ICON: Record<Mood, number> = {
+  calma: BIG.calma,
+  bulliciosa: BIG.bulliciosa,
+  enemigos: BIG.enemigos,
 };
 
 export class UiScene extends Phaser.Scene {
-  // La barra y sus zonas. Cada zona es un contenedor con el origen en su
-  // esquina de arriba a la izquierda; `layout()` las ubica según el ancho.
+  /**
+   * La barra. En ventanas angostas las órdenes pasan a una segunda, arriba de
+   * la otra. Los lugares de cada zona los reparte `arrangeBar` según el ancho.
+   */
   private dock!: Phaser.GameObjects.Container;
-  private dockPanel!: Panel;
-  private dockLines!: Phaser.GameObjects.Graphics;
-  private dockZone!: Phaser.GameObjects.Zone;
-  private village!: Phaser.GameObjects.Container;
-  private orders!: Phaser.GameObjects.Container;
-  private night!: Phaser.GameObjects.Container;
-  private side!: Phaser.GameObjects.Container;
-  /** Los botones de órdenes van con nombre o solo con ícono; se rehacen al cambiar. */
-  private toolsCompact: boolean | null = null;
-  private tools: UiButton[] = [];
+  private mainBar!: { body: BarBody; zone: Phaser.GameObjects.Zone };
+  private ordersBar!: { body: BarBody; zone: Phaser.GameObjects.Zone };
+  private posts: Phaser.GameObjects.Image[] = [];
+  private village: Slot[] = [];
+  private orders: Slot[] = [];
+  private night: Slot[] = [];
+  private side: Slot[] = [];
+  private help!: HelpTip;
   private mode: Mode = 'cultivo';
 
-  private stats!: Record<StatKey, StatCell>;
-  private areasText!: Phaser.GameObjects.Text;
-  /** Color del número de comida según el estado de la despensa. */
-  private foodColor: string = COLOR.ink;
-  private foodStatus: FoodStatus | null = null;
-  private foodTip = '';
-  /** El mouse está sobre la celda de comida: la ayuda se actualiza en vivo. */
-  private foodHover = false;
-  private foodCell!: Phaser.GameObjects.Zone;
+  private stats = {} as Record<StatKey, StatCell>;
+  private foodIcon!: Phaser.GameObjects.Image;
+  private foodReport: FoodReport = { status: 'bien', days: 0, production: 0, consumption: 0 };
+  private woundedMark!: Phaser.GameObjects.Image;
+  private restingMark!: Phaser.GameObjects.Image;
+  private wounded = 0;
+  private resting = 0;
   private areaCount = 0;
   private areaTiles = 0;
   private pendingJobs = 0;
+  private pendingText!: Phaser.GameObjects.Text;
 
+  private sky!: SkyClock;
+  private nightValue!: Phaser.GameObjects.Text;
+  private isNight = false;
+  /** Segundos que le quedan al día o a la noche. */
+  private phaseLeft = 0;
+  private nightNumber = 1;
+  private finalNight = 1;
+  private moodIcon!: Phaser.GameObjects.Image;
+  private moodValue!: Phaser.GameObjects.Text;
+  private mood: Mood | null = null;
+  private enemyCount = 0;
+  private cabinIcon!: Phaser.GameObjects.Image;
   private cabinBar!: Phaser.GameObjects.Graphics;
-  private cabinValue!: Phaser.GameObjects.Text;
   private lastCabin = 1;
-  private phaseBar!: Phaser.GameObjects.Graphics;
-  private phaseLabel!: Phaser.GameObjects.Text;
-  private phaseValue!: Phaser.GameObjects.Text;
-  private threatTitle!: Phaser.GameObjects.Text;
-  private threatDetail!: Phaser.GameObjects.Text;
   private guardValue!: Phaser.GameObjects.Text;
+  private guards = 0;
+  private population = 0;
 
   private priorityToggle!: UiButton;
   private priorityDrawer!: Phaser.GameObjects.Container;
@@ -128,7 +137,6 @@ export class UiScene extends Phaser.Scene {
   private priorityCounts = {} as Record<JobKind, Phaser.GameObjects.Text>;
 
   private muteButton!: UiButton;
-  private pauseButton!: UiButton;
 
   private logToggle!: UiButton;
   private logDrawer!: Phaser.GameObjects.Container;
@@ -136,8 +144,8 @@ export class UiScene extends Phaser.Scene {
   private logText!: Phaser.GameObjects.Text;
   private logZone!: Phaser.GameObjects.Zone;
   private logOpen = false;
-  /** Hay entradas nuevas que el jugador no vio: el botón lo marca. */
-  private logUnread = false;
+  /** El lacre que avisa que hay entradas que el jugador no vio. */
+  private logMark!: Phaser.GameObjects.Image;
 
   private card!: Phaser.GameObjects.Container;
   private cardPanel!: Panel;
@@ -159,12 +167,11 @@ export class UiScene extends Phaser.Scene {
   private buyButton!: UiButton;
 
   private hintText!: Phaser.GameObjects.Text;
+  private hintEvent?: Phaser.Time.TimerEvent;
+  private hintOn = false;
   private flashText!: Phaser.GameObjects.Text;
   private flashY = 0;
   private flashEvent?: Phaser.Time.TimerEvent;
-  private tooltip!: Phaser.GameObjects.Container;
-  private tooltipPanel!: Panel;
-  private tooltipText!: Phaser.GameObjects.Text;
 
   private banner!: Phaser.GameObjects.Container;
   private bannerTitle!: Phaser.GameObjects.Text;
@@ -176,6 +183,7 @@ export class UiScene extends Phaser.Scene {
   }
 
   create(): void {
+    this.help = new HelpTip(this);
     this.buildDock();
     this.buildVillage();
     this.buildOrders();
@@ -184,7 +192,6 @@ export class UiScene extends Phaser.Scene {
     this.buildPriorities();
     this.buildLog();
     this.buildMessages();
-    this.buildTooltip();
     this.buildBanner();
     this.buildCard();
     this.buildPause();
@@ -200,6 +207,7 @@ export class UiScene extends Phaser.Scene {
     this.setCanBuy(false);
     this.setGuards(0, 0);
     this.setMode('cultivo');
+    this.showHint(HUD.firstHintMs);
     this.setCabin(1);
     this.setPriorities({ ...JOB_PRIORITY }, { clear: 0, till: 0, plant: 0, harvest: 0 });
 
@@ -207,261 +215,259 @@ export class UiScene extends Phaser.Scene {
     this.input.setTopOnly(true);
   }
 
+  update(): void {
+    if (!this.pauseOpen) this.help.update();
+    this.dodgeHelp();
+  }
+
+  /** El cartel sale justo donde están la ayuda del modo y el aviso: se corren. */
+  private dodgeHelp(): void {
+    this.hintText.setVisible(this.hintOn && !this.help.visible && !this.openDrawer());
+    if (this.flashText.visible && !this.tweens.isTweening(this.flashText)) this.flashText.y = this.flashTop();
+  }
+
   // --- Armado ------------------------------------------------------------
 
   private buildDock(): void {
     this.dock = this.add.container(0, 0);
-    // La barra entera frena el puntero: sin esto, un click en un hueco de la
-    // barra le llegaría al mapa y marcaría un campo abajo de ella.
-    this.dockZone = this.add.zone(0, 0, 10, 10);
-    this.blockPointer(this.dockZone);
-    this.dockPanel = new Panel(this, 0, 0, 10, 10);
-    this.dockLines = this.add.graphics();
-    this.village = this.add.container(0, 0);
-    this.orders = this.add.container(0, 0);
-    this.night = this.add.container(0, 0);
-    this.side = this.add.container(0, 0);
-    this.dock.add([this.dockZone, this.dockPanel, this.dockLines, this.village, this.orders, this.night, this.side]);
+    const bar = (id: string) => {
+      // La barra entera frena el puntero: sin esto, un click en un hueco entre
+      // piezas le llegaría al mapa y marcaría un campo abajo de ella.
+      const zone = this.add.zone(0, 0, 10, 10);
+      this.blockPointer(zone);
+      const body = new BarBody(this, id);
+      this.dock.add([zone, body]);
+      return { body, zone };
+    };
+    this.ordersBar = bar('ordenes');
+    this.mainBar = bar('aldea');
+    this.posts = [0, 1, 2].map(() => this.add.image(0, 0, tallTexture(this, 'ui-poste')).setOrigin(0, 0).setScale(T(1)));
+    this.dock.add(this.posts);
   }
 
-  /** La aldea: oro, aldeanos y comida, cómo van los campos, y comprar gente. */
-  private buildVillage(): void {
-    const { cell } = VILLAGE;
-    const labels: Record<StatKey, string> = { money: 'ORO', population: 'ALDEANOS', food: 'COMIDA' };
-    const icons: Record<StatKey, number> = { money: ICON.oro, population: ICON.aldeanos, food: ICON.comida };
-    const cells = {} as Record<StatKey, StatCell>;
-    (Object.keys(labels) as StatKey[]).forEach((key, i) => {
-      const left = 10 + i * cell;
-      const icon = iconImage(this, left + ICON_SIZE / 2, 26, icons[key]);
-      if (icon) this.village.add(icon);
-      // Sin el arte de la tanda 5 no hay ícono y el texto ocupa su lugar.
-      const x = left + (icon ? ICON_SIZE + 4 : 0);
-      const label = this.add.text(x, 10, labels[key], textStyle(10, { color: COLOR.muted }));
-      const value = this.add
-        .text(x, 22, '', textStyle(16, { color: key === 'money' ? COLOR.gold : COLOR.ink }))
-        .setShadow(0, 2, '#000000', 0, false, true);
-      this.village.add([label, value]);
-      cells[key] = { label, value, last: null };
-    });
-    this.stats = cells;
+  /** Un lugar de la barra, con el origen en su centro y arriba de todo. */
+  private slot(zone: Slot[], width: number, gap?: number): Phaser.GameObjects.Container {
+    const node = this.add.container(0, 0);
+    this.dock.add(node);
+    zone.push({ node, width, gap });
+    return node;
+  }
 
-    // La celda de comida explica su color al pasar el mouse: el estado sale de
-    // una cuenta (días que alcanza) que el número solo no dice.
-    this.foodCell = this.add
-      .zone(10 + 2 * cell, 0, cell, 44)
-      .setOrigin(0, 0)
-      .setInteractive();
-    this.foodCell.on('pointerover', () => {
-      this.foodHover = true;
+  /** El número de abajo de una pieza. */
+  private numberText(node: Phaser.GameObjects.Container, color: string = COLOR.ink): Phaser.GameObjects.Text {
+    const text = this.add.text(0, BAR.numberY, '', textStyle(16, { color })).setOrigin(0.5, 0);
+    node.add(text);
+    return text;
+  }
+
+  /** Lo que solo informa también tiene cartel: esta zona cubre el dibujo y su número. */
+  private infoZone(node: Phaser.GameObjects.Container, width: number, tip: () => Tip): void {
+    const zone = this.add.zone(-T(width) / 2, T(8), T(width), T(56)).setOrigin(0, 0).setInteractive();
+    zone.on('pointerover', () => {
       this.registry.set('uiHover', true);
-      this.showFoodTip();
+      this.help.enter({ tip, place: () => this.placeAbove(node) });
     });
-    this.foodCell.on('pointerout', () => {
-      this.foodHover = false;
-      this.showTip(null, 0, 0);
+    zone.on('pointerout', () => {
+      this.registry.set('uiHover', false);
+      this.help.leave();
     });
-    this.village.add(this.foodCell);
-
-    this.areasText = this.add.text(10, 50, '', textStyle(10, { color: COLOR.muted }));
-    this.village.add(this.areasText);
-
-    // Comprar va al lado del número de aldeanos: es la misma decisión.
-    this.buyButton = new UiButton(this, 10 + 120, 88, {
-      width: 240,
-      height: 32,
-      label: 'Aldeano',
-      detail: `$${VILLAGER.cost}`,
-      hotkey: 'C',
-      icon: ICON.aldeanos,
-      fontSize: 12,
-      tooltip: 'Un trabajador más. De noche puede hacer guardia.',
-      onClick: () => this.events.emit('comprar-aldeano'),
-    });
-    this.buyButton.onHover = (target, over) => this.showTooltip(target, over);
-    this.village.add(this.buyButton);
+    node.add(zone);
   }
 
-  /**
-   * Las órdenes: los cuatro modos del mouse y las pestañas de prioridades y
-   * registro. Los modos se arman en `buildTools`, que se rehace con el ancho.
-   */
+  private helpFor(button: UiButton, tip: () => Tip | null, place: () => TipPlace): UiButton {
+    button.onHover = (_, over) => (over ? this.help.enter({ tip, place }) : this.help.leave());
+    // Al apretar se va: tapaba el cajón que se abre o el mapa donde hay que dibujar.
+    button.on('pointerdown', () => this.help.leave());
+    return button;
+  }
+
+  /** Un botón cuadrado de la zona de órdenes o de la aldea. */
+  private plate(
+    zone: Slot[],
+    icon: number,
+    onClick: () => void,
+    tip: () => Tip | null,
+    extra: { price?: string; gap?: number } = {},
+  ): { button: UiButton; node: Phaser.GameObjects.Container } {
+    const node = this.slot(zone, 32, extra.gap);
+    const button = new UiButton(this, 0, BAR.iconY, {
+      width: PLATE,
+      height: PLATE,
+      label: '',
+      plate: true,
+      icon: bigIcon(icon),
+      price: extra.price,
+      onClick,
+    });
+    this.helpFor(button, tip, () => this.placeAbove(node));
+    node.add(button);
+    return { button, node };
+  }
+
+  /** La aldea: oro, aldeanos y comida, y sumar gente. */
+  private buildVillage(): void {
+    const cell = (key: StatKey, icon: number, width: number, tip: () => Tip) => {
+      const node = this.slot(this.village, width);
+      const image = iconImage(this, 0, BAR.iconY, bigIcon(icon));
+      node.add(image);
+      const value = this.numberText(node);
+      this.stats[key] = { value, room: T(width + 2), last: null };
+      this.infoZone(node, width, tip);
+      return { node, image };
+    };
+    cell('money', BIG.oro, 34, () => ({
+      title: 'Oro',
+      text: 'Sale del trabajo en los campos. Con él sumás gente y torretas.',
+    }));
+    const people = cell('population', BIG.aldeanos, 28, () => this.peopleTip());
+    this.foodIcon = cell('food', BIG.comidaBien, 34, () => this.foodTip()).image;
+
+    const mark = (frame: number) => this.add.image(T(10), BAR.iconY - T(9), 'ui-marcas', frame).setScale(T(1)).setVisible(false);
+    this.woundedMark = mark(0);
+    this.restingMark = mark(1);
+    people.node.add([this.woundedMark, this.restingMark]);
+
+    this.buyButton = this.plate(
+      this.village,
+      BIG.sumar,
+      () => this.events.emit('comprar-aldeano'),
+      () => ({ title: 'Sumar un aldeano', text: 'Trabaja de día y puede hacer guardia.', keys: ['C'] }),
+      { price: `$${VILLAGER.cost}` },
+    ).button;
+  }
+
+  /** Las órdenes: los cuatro modos del mouse y los botones de los dos cajones. */
   private buildOrders(): void {
-    this.priorityToggle = new UiButton(this, 0, 0, {
-      width: TABS.width,
-      height: TABS.height,
-      label: '',
-      fontSize: 12,
-      hotkey: 'P',
-      tooltip: 'Qué hacen primero los aldeanos: limpiar, arar, sembrar o cosechar.',
-      onClick: () => this.setPrioritiesOpen(!this.prioritiesOpen),
-    });
-    this.priorityToggle.onHover = (target, over) => this.showTooltip(target, over);
-    this.logToggle = new UiButton(this, 0, 0, {
-      width: TABS.width,
-      height: TABS.height,
-      label: '',
-      fontSize: 12,
-      hotkey: 'L',
-      tooltip: 'Lo que fue pasando en la aldea: quién llegó, quién cayó herido, quiénes se hicieron amigos.',
-      onClick: () => this.setLogOpen(!this.logOpen),
-    });
-    this.logToggle.onHover = (target, over) => this.showTooltip(target, over);
-    this.orders.add([this.priorityToggle, this.logToggle]);
+    const order = (icon: number, event: string, tip: () => Tip, price?: string) =>
+      this.plate(this.orders, icon, () => this.events.emit(event), tip, { price }).button;
+
+    this.fieldButton = order(BIG.cultivo, 'modo-cultivo', () => ({
+      title: 'Campo',
+      text:
+        'Arrastrá un rectángulo en el mapa.' +
+        (this.areaCount > 0 ? ` Tenés ${plural(this.areaCount, 'campo', 'campos')}, ${this.areaTiles} tiles.` : ''),
+      keys: ['A'],
+    }));
+    this.roadButton = order(BIG.camino, 'modo-camino', () => ({
+      title: 'Camino',
+      text: 'Arrastrá para trazarlo. Por ahí van más rápido.',
+      keys: ['R'],
+    }));
+    this.turretButton = order(
+      BIG.torreta,
+      'poner-torreta',
+      () => ({ title: 'Torreta', text: 'Dispara de noche, con un guardia adentro.', keys: ['T'] }),
+      `$${TURRET.cost}`,
+    );
+    this.deleteButton = order(BIG.borrar, 'borrar', () => ({
+      title: 'Borrar',
+      text: 'Click en un campo o un camino.',
+      keys: ['B'],
+    }));
+
+    // Con su cajón abierto no hace falta el cartel: lo explica el cajón.
+    const priorities = this.plate(
+      this.orders,
+      BIG.prioridades,
+      () => this.setPrioritiesOpen(!this.prioritiesOpen),
+      () => (this.prioritiesOpen ? null : {
+        title: 'Prioridades',
+        text: `Qué hacen primero los aldeanos. ${plural(this.pendingJobs, 'trabajo espera', 'trabajos esperan')}.`,
+        keys: ['P'],
+      }),
+      { gap: 8 },
+    );
+    this.priorityToggle = priorities.button;
+    this.pendingText = this.numberText(priorities.node);
+
+    const log = this.plate(
+      this.orders,
+      BIG.registro,
+      () => this.setLogOpen(!this.logOpen),
+      () => (this.logOpen ? null : { title: 'Registro', text: 'Lo que fue pasando en la aldea.', keys: ['L'] }),
+    );
+    this.logToggle = log.button;
+    this.logMark = this.add.image(T(13), BAR.iconY - T(14), 'ui-marcas', 2).setScale(T(1)).setVisible(false);
+    log.node.add(this.logMark);
   }
 
-  /**
-   * Los botones de los modos. Con lugar llevan el nombre; si no, el ícono y la
-   * tecla, y el nombre pasa a la ayuda. Se rehacen enteros al cambiar porque un
-   * `UiButton` no cambia de ancho.
-   */
-  private buildTools(compact: boolean): void {
-    for (const b of this.tools) b.destroy();
-    this.toolsCompact = compact;
-    // `shown` es lo que se lee en el botón; `name`, cómo se llama en la ayuda.
-    const make = (width: number, name: string, event: string, extra: Partial<ButtonOptions>, shown = compact ? '' : name) => {
-      const label = name;
-      const b = new UiButton(this, 0, 0, {
-        width,
-        height: TOOLS.height,
-        label: shown,
+  /** Lo que se viene: el cielo, cómo está la aldea, la cabaña y los guardias. */
+  private buildNight(): void {
+    const clock = this.slot(this.night, 56);
+    this.sky = new SkyClock(this, 0, BAR.iconY);
+    clock.add(this.sky);
+    this.nightValue = this.numberText(clock);
+    this.infoZone(clock, 56, () => ({
+      title: this.nightNumber >= this.finalNight ? 'La última noche' : `Noche ${this.nightNumber} de ${this.finalNight}`,
+      text: `${this.phaseLeft === 1 ? 'Falta' : 'Faltan'} ${plural(this.phaseLeft, 'segundo', 'segundos')} para que ${this.isNight ? 'amanezca' : 'oscurezca'}.`,
+    }));
+
+    const mood = this.slot(this.night, 28);
+    this.moodIcon = iconImage(this, 0, BAR.iconY, bigIcon(BIG.calma));
+    mood.add(this.moodIcon);
+    this.moodValue = this.numberText(mood, COLOR.bad);
+    this.infoZone(mood, 28, () => this.moodTip());
+
+    const cabin = this.slot(this.night, 32);
+    this.cabinIcon = iconImage(this, 0, BAR.iconY, bigIcon(BIG.cabana));
+    this.cabinBar = this.add.graphics();
+    cabin.add([this.cabinIcon, this.cabinBar, this.add.image(0, BAR.numberY + T(4), 'ui-vida').setScale(T(1))]);
+    this.infoZone(cabin, 32, () => ({
+      title: 'Cabaña',
+      text: `Le queda ${Math.ceil(this.lastCabin * 100)} %. Si cae, se pierde la aldea.`,
+    }));
+
+    // Guardias de noche: el escudo entre el menos y el más.
+    const guards = this.slot(this.night, 66);
+    guards.add(iconImage(this, 0, BAR.iconY, bigIcon(BIG.guardias)));
+    this.guardValue = this.numberText(guards);
+    const tip = (): Tip => ({
+      title: `${plural(this.guards, 'guardia', 'guardias')} de ${this.population}`,
+      text: 'Salen de noche y al otro día descansan.',
+      keys: ['-', '+'],
+    });
+    this.infoZone(guards, 66, tip);
+    const step = (label: string, x: number, event: string) => {
+      const b = new UiButton(this, x, BAR.iconY, {
+        width: STEP - 2,
+        height: STEP - 2,
+        label,
         fontSize: 12,
         onClick: () => this.events.emit(event),
-        ...extra,
-        tooltip: compact ? `${label}: ${extra.tooltip}` : extra.tooltip,
       });
-      b.onHover = (target, over) => this.showTooltip(target, over);
-      this.orders.add(b);
-      return b;
+      this.helpFor(b, tip, () => this.placeAbove(guards));
+      guards.add(b);
     };
-    const narrow = compact ? TOOLS.compact : TOOLS.narrow;
-    this.fieldButton = make(narrow, 'Cultivo', 'modo-cultivo', {
-      hotkey: 'A',
-      icon: ICON.comida,
-      tooltip: 'Arrastrá un rectángulo para marcar un campo. Los aldeanos lo limpian, lo aran y lo siembran.',
-    });
-    this.roadButton = make(narrow, 'Camino', 'modo-camino', {
-      hotkey: 'R',
-      icon: { key: 'terrain-camino', frame: 0 },
-      tooltip: 'Arrastrá para trazar un camino, con un codo. Los aldeanos andan más rápido encima. Es gratis.',
-    });
-    // Sin nombre, el precio queda como texto: es lo que hay que saber antes de apretar.
-    this.turretButton = make(
-      compact ? TOOLS.compactWide : TOOLS.wide,
-      'Torreta',
-      'poner-torreta',
-      {
-        detail: compact ? undefined : `$${TURRET.cost}`,
-        hotkey: 'T',
-        icon: ICON.torreta,
-        tooltip: `Cuesta $${TURRET.cost}. Dispara de noche si un guardia la opera. Click en el mapa para ubicarla.`,
-      },
-      compact ? `$${TURRET.cost}` : 'Torreta',
-    );
-    this.deleteButton = make(narrow, 'Borrar', 'borrar', {
-      hotkey: 'B',
-      icon: ICON.borrar,
-      tooltip: 'Click sobre un campo o un camino para sacarlo. Del camino se va el último tramo que pasa por ahí.',
-    });
-    this.tools = [this.fieldButton, this.roadButton, this.turretButton, this.deleteButton];
-    // Un botón destruido con el mouse encima nunca avisa que el mouse se fue.
-    this.registry.set('uiHover', false);
-    this.setMode(this.mode);
+    step('-', -T(25), 'menos-guardias');
+    step('+', T(25), 'mas-guardias');
   }
 
-  private toolsWidth(compact: boolean): number {
-    const widths = compact
-      ? [TOOLS.compact, TOOLS.compact, TOOLS.compactWide, TOOLS.compact]
-      : [TOOLS.narrow, TOOLS.narrow, TOOLS.wide, TOOLS.narrow];
-    return widths.reduce((sum, w) => sum + w, 0) + TOOLS.gap * (widths.length - 1);
-  }
-
-  /** Ancho de la zona de órdenes: las pestañas abajo de los modos, o al lado. */
-  private ordersWidth(compact: boolean, inline: boolean): number {
-    const tabs = TABS.width * 2 + TABS.gap;
-    const tools = this.toolsWidth(compact);
-    return (inline ? tools + 16 + tabs : Math.max(tools, tabs)) + 20;
-  }
-
-  /** Acomoda modos y pestañas adentro de la zona, en dos renglones o en uno. */
-  private arrangeOrders(inline: boolean): void {
-    let x = 10;
-    const toolsY = inline ? DOCK.ordersRow / 2 : 34;
-    for (const b of this.tools) {
-      b.setPosition(x + b.width / 2, toolsY);
-      x += b.width + TOOLS.gap;
-    }
-    // Abajo de los modos van centradas: recostadas a la izquierda la zona se veía torcida.
-    const tabs = TABS.width * 2 + TABS.gap;
-    const tools = x - TOOLS.gap - 10;
-    const tabsLeft = inline ? x - TOOLS.gap + 16 : 10 + Math.max(0, Math.round((tools - tabs) / 2));
-    const tabsY = inline ? DOCK.ordersRow / 2 : 88;
-    this.priorityToggle.setPosition(tabsLeft + TABS.width / 2, tabsY);
-    this.logToggle.setPosition(tabsLeft + TABS.width + TABS.gap + TABS.width / 2, tabsY);
-  }
-
-  /** La noche: cuál es, cómo está la aldea, la cabaña, el reloj y los guardias. */
-  private buildNight(): void {
-    const { barX } = NIGHT;
-    const right = NIGHT.width - 10;
-    this.threatTitle = this.add.text(10, 8, '', textStyle(16)).setShadow(0, 2, '#000000', 0, false, true);
-    this.threatDetail = this.add.text(10, 30, '', textStyle(12, { color: COLOR.muted }));
-    this.night.add([this.threatTitle, this.threatDetail]);
-
-    this.night.add(this.add.text(10, 52, 'CABAÑA', textStyle(10, { color: COLOR.muted })));
-    this.cabinBar = this.add.graphics();
-    this.cabinValue = this.add.text(right, 52, '', textStyle(10)).setOrigin(1, 0);
-    this.phaseLabel = this.add.text(10, 68, '', textStyle(10));
-    this.phaseBar = this.add.graphics();
-    this.phaseValue = this.add.text(right, 68, '', textStyle(10, { color: COLOR.muted })).setOrigin(1, 0);
-    this.night.add([this.cabinBar, this.cabinValue, this.phaseLabel, this.phaseBar, this.phaseValue]);
-
-    // Guardias de noche: un número con menos y más.
-    this.night.add(this.add.text(10, 92, 'GUARDIAS', textStyle(10, { color: COLOR.muted })));
-    this.guardValue = this.add.text(barX + 8, 90, '', textStyle(12));
-    this.night.add(this.guardValue);
-    const step = (label: string, x: number, event: string, tip: string) => {
-      const b = new UiButton(this, x, 96, { width: 26, height: 26, label, fontSize: 12, tooltip: tip, onClick: () => this.events.emit(event) });
-      b.onHover = (target, over) => this.showTooltip(target, over);
-      this.night.add(b);
-    };
-    step('-', right - 44, 'menos-guardias', 'Uno menos de guardia: se queda en la cabaña de noche. Tecla −');
-    step('+', right - 13, 'mas-guardias', 'Uno más de guardia: sale a rondar y opera las torretas. Al día siguiente descansa en la cabaña y no trabaja. Tecla +');
-  }
-
-  /** Pausa y sonido, en el borde derecho de la barra. */
+  /** Pausa y sonido, uno arriba del otro en la punta de la barra. */
   private buildSide(): void {
     // El silencio lo maneja el HUD solo: el sonido es uno para todo el juego y
     // no es parte de la partida. Queda guardado entre partidas.
     const audio = soundFor(this);
-    // Con el arte es solo el ícono; sin el arte, una letra (ver refreshMute).
-    const iconOnly = this.textures.exists('ui-iconos');
-    this.pauseButton = new UiButton(this, SIDE.width / 2, 30, {
-      width: 40,
-      height: 38,
-      label: 'II',
-      fontSize: 12,
-      tooltip: 'Pausa: guardar la partida o salir. Tecla ESC',
-      onClick: () => this.events.emit('pausa'),
-    });
-    this.pauseButton.onHover = (button, over) => this.showTooltip(button, over);
-    this.muteButton = new UiButton(this, SIDE.width / 2, 76, {
-      width: 40,
-      height: 38,
-      label: '',
-      icon: ICON.sonido,
-      hotkey: 'M',
-      fontSize: 8,
-      tooltip: 'Silenciar o volver a prender el sonido.',
-      onClick: () => {
+    const node = this.slot(this.side, 16);
+    const small = (y: number, icon: { key: string; frame: number }, tip: () => Tip, onClick: () => void) => {
+      const b = new UiButton(this, 0, y, { width: STEP, height: STEP, label: '', icon, onClick });
+      this.helpFor(b, tip, () => this.placeAbove(node));
+      node.add(b);
+      return b;
+    };
+    small(T(20), smallIcon(SMALL.pausa), () => ({ title: 'Pausa', text: 'Guardar la partida o salir.', keys: ['ESC'] }), () =>
+      this.events.emit('pausa'),
+    );
+    this.muteButton = small(
+      T(46),
+      { key: 'ui-iconos', frame: ICON.sonido },
+      () => ({ title: audio?.muted ? 'Prender el sonido' : 'Silenciar', keys: ['M'] }),
+      () => {
         audio?.toggleMute();
         this.refreshMute();
       },
-    });
+    );
     this.muteButton.setVisible(audio !== null);
-    this.muteButton.onHover = (button, over) => this.showTooltip(button, over);
-    if (!iconOnly) this.muteButton.setLabel('M');
     this.refreshMute();
-    this.side.add([this.pauseButton, this.muteButton]);
   }
 
   /**
@@ -470,34 +476,44 @@ export class UiScene extends Phaser.Scene {
    * limpiar y arar en 3 y que no los toquen hasta terminar lo demás.
    */
   private buildPriorities(): void {
-    const { width, row, button, gap } = PRIORITIES;
+    const { width, pad, row, button, buttonsLeft, pitch } = PRIORITIES;
     this.priorityDrawer = this.add.container(0, 0);
     const zone = this.add.zone(0, 0, width, PRIORITIES_BODY);
     this.blockPointer(zone);
     this.priorityDrawer.add([zone, new Panel(this, width / 2, PRIORITIES_BODY / 2, width, PRIORITIES_BODY)]);
 
-    const buttonsLeft = width - 10 - button * PRIORITY_LEVELS.length - gap * (PRIORITY_LEVELS.length - 1);
     JOB_KINDS.forEach((kind, i) => {
-      const y = 5 + i * row + row / 2;
-      this.priorityDrawer.add(this.add.text(12, y, JOB_LABEL[kind], textStyle(12)).setOrigin(0, 0.5));
+      const y = pad + i * row + row / 2;
+      const look = JOB_LOOK[kind];
+      this.priorityDrawer.add(iconImage(this, 38, y, smallIcon(look.icon)));
       // Cuántos de ese trabajo esperan: es lo que dice si hace falta subirlo.
-      const count = this.add.text(buttonsLeft - 10, y, '', textStyle(11, { color: COLOR.muted })).setOrigin(1, 0.5);
+      const count = this.add.text(width - 24, y, '', textStyle(16)).setOrigin(1, 0.5);
       this.priorityDrawer.add(count);
       this.priorityCounts[kind] = count;
 
+      const name = this.add.zone(4, y - row / 2, width - 8, row).setOrigin(0, 0).setInteractive();
+      name.on('pointerover', () => {
+        this.registry.set('uiHover', true);
+        this.help.enter({ tip: () => ({ title: look.name, text: look.text }), place: () => this.placeBeside(y) });
+      });
+      name.on('pointerout', () => {
+        this.registry.set('uiHover', false);
+        this.help.leave();
+      });
+      this.priorityDrawer.add(name);
+
       this.priorityButtons[kind] = PRIORITY_LEVELS.map((level, j) => {
-        const b = new UiButton(this, buttonsLeft + button / 2 + j * (button + gap), y, {
+        const b = new UiButton(this, buttonsLeft + button / 2 + j * pitch, y, {
           width: button,
-          height: 22,
+          height: button,
           label: String(level),
-          fontSize: 12,
-          tooltip: `${JOB_TIP[kind]} ${LEVEL_TIP[level]}`,
+          fontSize: 16,
           onClick: () => {
             this.markPriority(kind, level);
             this.events.emit('prioridad', kind, level);
           },
         });
-        b.onHover = (target, over) => this.showTooltip(target, over, true);
+        this.helpFor(b, () => ({ title: `${look.name}: ${level}`, text: LEVEL_TIP[level] }), () => this.placeBeside(y));
         this.priorityDrawer.add(b);
         return b;
       });
@@ -511,8 +527,7 @@ export class UiScene extends Phaser.Scene {
     if (open && this.logOpen) this.setLogOpen(false);
     if (!open && this.priorityDrawer.visible) this.registry.set('uiHover', false);
     this.priorityDrawer.setVisible(open);
-    // La letra no trae ▸ ni ▾: con esos el navegador mezclaba otra fuente.
-    this.priorityToggle.setLabel(`${open ? '-' : '+'} Prioridades`).setSelected(open);
+    this.help.leave();
     this.placeDrawers();
   }
 
@@ -538,7 +553,7 @@ export class UiScene extends Phaser.Scene {
 
   /**
    * Registro de la aldea: lo que fue pasando, de lo más nuevo a lo más viejo.
-   * Arranca cerrado, como las prioridades; el botón avisa si hay algo nuevo.
+   * Arranca cerrado, como las prioridades; un lacre en el botón avisa si hay algo nuevo.
    */
   private buildLog(): void {
     const { width } = LOG;
@@ -546,7 +561,7 @@ export class UiScene extends Phaser.Scene {
     this.logZone = this.add.zone(0, 0, width, 40);
     this.blockPointer(this.logZone);
     this.logPanel = new Panel(this, width / 2, 20, width, 40);
-    this.logText = this.add.text(LOG.pad, LOG.pad, '', textStyle(12, { wordWrap: { width: width - LOG.pad * 2 } }));
+    this.logText = this.add.text(LOG.pad, LOG.pad, '', textStyle(12, { wordWrap: { width: width - LOG.pad * 2 }, lineSpacing: 10 }));
     this.logDrawer.add([this.logZone, this.logPanel, this.logText]);
     this.setLog([]);
     this.setLogOpen(false);
@@ -555,17 +570,12 @@ export class UiScene extends Phaser.Scene {
   private setLogOpen(open: boolean): void {
     this.logOpen = open;
     if (open) {
-      this.logUnread = false;
+      this.logMark.setVisible(false);
       if (this.prioritiesOpen) this.setPrioritiesOpen(false);
     } else if (this.logDrawer.visible) this.registry.set('uiHover', false);
     this.logDrawer.setVisible(open);
-    this.refreshLogToggle();
+    this.help.leave();
     this.placeDrawers();
-  }
-
-  private refreshLogToggle(): void {
-    const mark = this.logUnread ? ' •' : '';
-    this.logToggle.setLabel(`${this.logOpen ? '-' : '+'} Registro${mark}`).setSelected(this.logOpen);
   }
 
   /** Las últimas entradas del registro, de la más nueva a la más vieja. */
@@ -577,37 +587,40 @@ export class UiScene extends Phaser.Scene {
     const h = Math.ceil(this.logText.height) + LOG.pad * 2;
     this.logPanel.resize(LOG.width, h).setPosition(LOG.width / 2, h / 2);
     this.resizeZone(this.logZone, LOG.width, h);
-    if (!this.logOpen && entries.length > 0) {
-      this.logUnread = true;
-      this.refreshLogToggle();
-    }
+    if (!this.logOpen && entries.length > 0) this.logMark.setVisible(true);
     this.placeDrawers();
   }
 
   /**
-   * Los cajones suben desde la barra, alineados con su pestaña. Mientras hay
-   * uno abierto la ayuda del modo se esconde: quedaba por debajo del cajón.
+   * Los cajones suben desde la barra, centrados en su botón. La ayuda del modo
+   * y el aviso se acomodan solos en `dodgeHelp`.
    */
   private placeDrawers(): void {
     if (!this.dock || !this.priorityDrawer || !this.logDrawer) return;
     const { width } = this.scale;
-    const top = this.dock.y - 6;
+    const top = this.dock.y - 10;
     const place = (drawer: Phaser.GameObjects.Container, tab: UiButton, w: number, h: number) => {
-      const m = tab.getWorldTransformMatrix();
-      const left = m.tx - (tab.width / 2) * m.scaleX;
-      drawer.setPosition(Math.round(Phaser.Math.Clamp(left, 10, width - w - 10)), Math.round(top - h));
+      const centre = tab.getWorldTransformMatrix().tx;
+      drawer.setPosition(Math.round(Phaser.Math.Clamp(centre - w / 2, 10, width - w - 10)), Math.round(top - h));
     };
     place(this.priorityDrawer, this.priorityToggle, PRIORITIES.width, PRIORITIES_BODY);
     place(this.logDrawer, this.logToggle, LOG.width, this.logPanel.panelHeight);
-    this.hintText?.setVisible(!this.prioritiesOpen && !this.logOpen);
-    // El aviso va en el medio, justo donde sube el cajón: si hay uno abierto, por encima.
-    if (this.flashText?.visible && !this.tweens.isTweening(this.flashText)) this.flashText.y = this.flashTop();
   }
 
-  /** Dónde va el aviso: arriba de la ayuda del modo, o del cajón abierto. */
+  /** El cajón abierto, y su ancho. */
+  private openDrawer(): { drawer: Phaser.GameObjects.Container; width: number } | null {
+    if (this.prioritiesOpen) return { drawer: this.priorityDrawer, width: PRIORITIES.width };
+    if (this.logOpen) return { drawer: this.logDrawer, width: LOG.width };
+    return null;
+  }
+
+  /** Dónde va el aviso: arriba de la ayuda del modo, del cartel o del cajón abierto. */
   private flashTop(): number {
-    const drawer = this.prioritiesOpen ? this.priorityDrawer : this.logOpen ? this.logDrawer : null;
-    return drawer ? Math.min(this.flashY, drawer.y - 10) : this.flashY;
+    const tops = [this.flashY];
+    const open = this.openDrawer();
+    if (open) tops.push(open.drawer.y - 14);
+    if (this.help.visible) tops.push(this.help.y - 14);
+    return Math.min(...tops);
   }
 
   /** Ficha de un aldeano: se abre con un click sobre él y se cierra con ESC o la cruz. */
@@ -619,8 +632,8 @@ export class UiScene extends Phaser.Scene {
     this.cardName = this.add
       .text(pad, pad, '', textStyle(20, { color: COLOR.gold }))
       .setShadow(0, 2, '#000000', 0, false, true);
-    this.cardBody = this.add.text(pad, pad + 28, '', textStyle(12, { wordWrap: { width: width - pad * 2 }, lineSpacing: 3 }));
-    this.cardClose = new UiButton(this, width - 20, 20, {
+    this.cardBody = this.add.text(pad, pad + 34, '', textStyle(12, { wordWrap: { width: width - pad * 2 }, lineSpacing: 10 }));
+    this.cardClose = new UiButton(this, width - 26, 28, {
       width: 24,
       height: 24,
       label: '×',
@@ -664,8 +677,8 @@ export class UiScene extends Phaser.Scene {
    * La semilla se ve acá: en la pantalla de juego no hacía falta tenerla siempre.
    */
   private buildPause(): void {
-    const w = 380;
-    const h = 300;
+    const w = 420;
+    const h = 348;
     this.pauseShade = this.add
       .rectangle(0, 0, 10, 10, 0x080504, 0.6)
       .setOrigin(0, 0)
@@ -674,11 +687,11 @@ export class UiScene extends Phaser.Scene {
       .setVisible(false);
 
     const title = this.add
-      .text(0, -h / 2 + 30, 'PAUSA', textStyle(30, { color: COLOR.gold }))
+      .text(0, -h / 2 + 42, 'PAUSA', textStyle(30, { color: COLOR.gold }))
       .setOrigin(0.5)
       .setShadow(0, 3, '#000000', 4, true, true);
-    this.pauseInfo = this.add.text(0, -h / 2 + 62, '', textStyle(12, { color: COLOR.muted })).setOrigin(0.5);
-    this.pauseStatus = this.add.text(0, h / 2 - 22, '', textStyle(12, { color: COLOR.good })).setOrigin(0.5);
+    this.pauseInfo = this.add.text(0, -h / 2 + 80, '', textStyle(12, { color: COLOR.muted })).setOrigin(0.5);
+    this.pauseStatus = this.add.text(0, h / 2 - 26, '', textStyle(12, { color: COLOR.good })).setOrigin(0.5);
 
     const option = (y: number, label: string, onClick: () => void, primary = false) => {
       const button = new UiButton(this, 0, y, { width: 280, height: 36, label, fontSize: 15, onClick });
@@ -690,10 +703,10 @@ export class UiScene extends Phaser.Scene {
         new Panel(this, 0, 0, w, h),
         title,
         this.pauseInfo,
-        option(-34, 'Seguir jugando', () => this.closePause(), true),
-        option(10, 'Guardar', () => this.events.emit('guardar')),
+        option(-42, 'Seguir jugando', () => this.closePause(), true),
+        option(6, 'Guardar', () => this.events.emit('guardar')),
         option(54, 'Guardar y salir', () => this.events.emit('guardar-y-salir')),
-        option(98, 'Salir sin guardar', () => this.events.emit('salir-sin-guardar')),
+        option(102, 'Salir sin guardar', () => this.events.emit('salir-sin-guardar')),
         this.pauseStatus,
       ])
       .setDepth(41)
@@ -705,7 +718,7 @@ export class UiScene extends Phaser.Scene {
     if (this.pauseOpen) return;
     this.pauseOpen = true;
     this.scene.pause('game');
-    this.tooltip.setVisible(false);
+    this.help.leave();
     fitText(this.pauseInfo.setText(`día ${info.day} · semilla ${info.seed}`), 360);
     this.pauseStatus.setText('');
     this.pauseShade.setVisible(true);
@@ -717,7 +730,7 @@ export class UiScene extends Phaser.Scene {
     this.pauseOpen = false;
     this.pauseShade.setVisible(false);
     this.pauseMenu.setVisible(false);
-    this.tooltip.setVisible(false);
+    this.help.leave();
     // El botón que se apretó se esconde con el mouse encima y nunca le llega
     // el `pointerout`: sin esto el mundo creería que el mouse sigue en el HUD.
     this.registry.set('uiHover', false);
@@ -734,20 +747,12 @@ export class UiScene extends Phaser.Scene {
 
   private buildMessages(): void {
     this.hintText = this.add
-      .text(0, 0, '', textStyle(12, { color: COLOR.muted, backgroundColor: 'rgba(12,8,6,0.72)', padding: { x: 10, y: 4 }, align: 'center' }))
+      .text(0, 0, '', textStyle(12, { color: COLOR.muted, backgroundColor: 'rgba(12,8,6,0.72)', padding: { x: 16, y: 9 }, align: 'center' }))
       .setOrigin(0.5, 1);
     this.flashText = this.add
       .text(0, 0, '', textStyle(18, { color: COLOR.gold, stroke: '#140c08', strokeThickness: 4 }))
       .setOrigin(0.5, 1)
       .setVisible(false);
-  }
-
-  private buildTooltip(): void {
-    this.tooltipPanel = new Panel(this, 0, 0, 100, 30);
-    this.tooltipText = this.add
-      .text(0, 0, '', textStyle(12, { wordWrap: { width: 300 } }))
-      .setOrigin(0.5);
-    this.tooltip = this.add.container(0, 0, [this.tooltipPanel, this.tooltipText]).setDepth(30).setVisible(false);
   }
 
   private buildBanner(): void {
@@ -767,9 +772,18 @@ export class UiScene extends Phaser.Scene {
   private bindKeys(): void {
     const keys = this.input.keyboard;
     if (!keys) return;
+    // Si caen dos teclas en el mismo cuadro, Phaser vuelve a mandar las dos: un
+    // cajón se abría y se cerraba solo. Cada evento se atiende una vez.
+    const seen = new WeakSet<KeyboardEvent>();
+    const always = (key: string, fn: () => void) =>
+      keys.on(key, (event: KeyboardEvent) => {
+        if (seen.has(event)) return;
+        seen.add(event);
+        fn();
+      });
     // En pausa solo andan ESC y el silencio: el resto daría órdenes al mundo frenado.
     const on = (key: string, fn: () => void) =>
-      keys.on(key, () => {
+      always(key, () => {
         if (!this.pauseOpen) fn();
       });
     on('keydown-A', () => this.fieldButton.press());
@@ -783,74 +797,58 @@ export class UiScene extends Phaser.Scene {
     on('keydown-NUMPAD_ADD', () => this.events.emit('mas-guardias'));
     on('keydown-MINUS', () => this.events.emit('menos-guardias'));
     on('keydown-NUMPAD_SUBTRACT', () => this.events.emit('menos-guardias'));
-    keys.on('keydown-M', () => this.muteButton.press());
-    keys.on('keydown-ESC', () => {
+    always('keydown-M', () => this.muteButton.press());
+    always('keydown-ESC', () => {
       if (this.pauseOpen) this.closePause();
       else this.events.emit('escape');
     });
   }
 
   /**
-   * Arma la barra según el ancho de la ventana. Prueba de más cómodo a más
-   * apretado: todo en un renglón con nombres en los modos; en un renglón con
-   * los modos solo con ícono; y en dos renglones, con las órdenes abajo. Si ni
-   * así entra, la barra se achica entera.
+   * Arma la barra según el ancho de la ventana. Con lugar es una sola fila; por
+   * debajo de 1280 px las órdenes pasan a su propia barra, arriba de la
+   * otra. Si ni así entra, se achica entera.
    */
   private layout(): void {
     const { width, height } = this.scale;
-    const avail = width - DOCK.margin * 2;
-    const fixed = VILLAGE.width + NIGHT.width + SIDE.width;
-    let compact = false;
-    let twoRows = false;
-    if (fixed + this.ordersWidth(false, false) > avail) {
-      if (fixed + this.ordersWidth(true, false) <= avail) compact = true;
-      else {
-        twoRows = true;
-        compact = this.ordersWidth(false, true) > avail;
-      }
-    }
-    if (compact !== this.toolsCompact) this.buildTools(compact);
-    this.arrangeOrders(twoRows);
+    const avail = width - DOCK_MARGIN * 2;
+    const all = [this.village, this.orders, this.night, this.side];
+    const rest = [this.village, this.night, this.side];
+    const texels = Math.min(Math.floor(avail / T(1)), BAR.maxWidth);
+    const stacked = barWidth(all) > texels;
 
-    const needed = twoRows ? Math.max(fixed, this.ordersWidth(compact, true)) : 0;
-    const scale = twoRows ? Math.min(1, avail / needed) : 1;
-    // La barra va de lado a lado: si se achica, se dibuja más ancha para que
-    // achicada siga llenando la ventana.
-    const dockW = Math.round(avail / scale);
-    const dockH = DOCK.height + (twoRows ? DOCK.ordersRow : 0);
-    this.dockPanel.resize(dockW, dockH).setPosition(dockW / 2, dockH / 2);
-    this.resizeZone(this.dockZone, dockW, dockH);
-
-    const nightX = dockW - SIDE.width - NIGHT.width;
-    this.village.setPosition(0, 0);
-    this.night.setPosition(nightX, 0);
-    this.side.setPosition(dockW - SIDE.width, 0);
-    const ordersW = this.ordersWidth(compact, twoRows);
-    if (twoRows) this.orders.setPosition(Math.round((dockW - ordersW) / 2), DOCK.height);
-    else this.orders.setPosition(Math.round(VILLAGE.width + (nightX - VILLAGE.width - ordersW) / 2), 0);
-
-    // Separadores entre zonas: una línea oscura con el borde claro al lado,
-    // como las juntas de los tablones del panel.
-    const lines = this.dockLines.clear();
-    const seam = (x: number, y: number, w: number, h: number) => {
-      lines.fillStyle(0x0b0706, 1).fillRect(x, y, w, h);
-      lines.fillStyle(0x6e5338, 0.5).fillRect(x + (w > h ? 0 : w), y + (w > h ? h : 0), w > h ? w : 1, w > h ? 1 : h);
+    const mainWidth = stacked ? Math.max(barWidth(rest), texels) : texels;
+    const scale = Math.min(1, avail / T(mainWidth));
+    const mainY = stacked ? BAR.height : 0;
+    const setBar = (bar: { body: BarBody; zone: Phaser.GameObjects.Zone }, w: number, x: number, y: number) => {
+      bar.body.setTexels(w).setPosition(x, y);
+      this.resizeZone(bar.zone, T(w), BAR.height);
+      bar.zone.setPosition(x, y);
     };
-    const inner = DOCK.height - 16;
-    if (!twoRows) seam(VILLAGE.width - 1, 8, 2, inner);
-    seam(nightX - 1, 8, 2, inner);
-    seam(dockW - SIDE.width - 1, 8, 2, inner);
-    if (twoRows) {
-      seam(VILLAGE.width - 1, 8, 2, inner);
-      seam(8, DOCK.height - 1, dockW - 16, 2);
+    setBar(this.mainBar, mainWidth, 0, mainY);
+    const posts = arrangeBar(stacked ? rest : all, mainWidth, mainY);
+    this.posts.forEach((post, i) => post.setPosition(posts[i] ?? 0, mainY).setVisible(i < posts.length));
+
+    this.ordersBar.body.setVisible(stacked);
+    this.ordersBar.zone.setVisible(stacked);
+    if (stacked) {
+      const w = Math.min(barWidth([this.orders]) + 40, mainWidth);
+      const x = T(Math.floor((mainWidth - w) / 2));
+      setBar(this.ordersBar, w, x, 0);
+      arrangeBar([this.orders], w, 0);
+      for (const slot of this.orders) slot.node.x += x;
     }
 
-    this.dock.setScale(scale).setPosition(DOCK.margin, Math.round(height - DOCK.margin - dockH * scale));
+    const dockHeight = (mainY + BAR.height) * scale;
+    this.dock
+      .setScale(scale)
+      .setPosition(Math.round((width - T(mainWidth) * scale) / 2), Math.round(height - DOCK_MARGIN - dockHeight));
 
     this.pauseShade.setSize(width, height);
     this.pauseShade.input?.hitArea.setSize(width, height);
     this.pauseMenu.setPosition(Math.round(width / 2), Math.round(height / 2));
 
+    this.help.leave();
     this.placeMessages();
   }
 
@@ -861,10 +859,10 @@ export class UiScene extends Phaser.Scene {
    */
   private placeMessages(): void {
     const { width } = this.scale;
-    const above = this.dock.y - 8;
+    const above = this.dock.y - 14;
     // En ventanas angostas ni a 8 px entra en un renglón: parte en dos antes que salirse.
     this.hintText.setWordWrapWidth(width - 40).setPosition(Math.round(width / 2), Math.round(above));
-    this.flashY = Math.round(above - this.hintText.height - 10);
+    this.flashY = Math.round(this.hintOn ? above - this.hintText.height - 14 : above);
     if (!this.tweens.isTweening(this.flashText)) this.flashText.setPosition(Math.round(width / 2), this.flashTop());
     else this.flashText.x = Math.round(width / 2);
     this.placeCard();
@@ -873,64 +871,73 @@ export class UiScene extends Phaser.Scene {
 
   // --- Ayuda al pasar el mouse ------------------------------------------
 
-  /** Ayuda suelta, para lo que no es un botón. `bottom` es dónde termina el cuadro. */
-  private showTip(text: string | null, x: number, bottom: number): void {
-    if (!text) {
-      this.tooltip.setVisible(false);
-      return;
-    }
-    this.tooltipText.setText(text);
-    // Margen parejo alrededor del texto: la letra pixelart pega el renglón al borde.
-    const w = Math.ceil(this.tooltipText.width) + 24;
-    const h = Math.ceil(this.tooltipText.height) + 22;
-    this.tooltipPanel.resize(w, h);
-    const cx = Phaser.Math.Clamp(x, w / 2 + 6, this.scale.width - w / 2 - 6);
-    this.tooltip.setPosition(Math.round(cx), Math.round(bottom - h / 2)).setVisible(true);
+  /** Arriba de la barra, con la punta hacia la pieza. */
+  private placeAbove(node: Phaser.GameObjects.Container): TipPlace {
+    // Por la matriz del mundo: la pieza está adentro de la barra, que en
+    // ventanas angostas va achicada.
+    const m = node.getWorldTransformMatrix();
+    const open = this.openDrawer();
+    return {
+      x: Math.round(m.tx),
+      bottom: Math.round(m.ty) + 2,
+      avoid: open ? { left: open.drawer.x, right: open.drawer.x + open.width, top: open.drawer.y } : undefined,
+    };
   }
 
-  /** La ayuda de la comida, arriba de su celda. */
-  private showFoodTip(): void {
-    const m = this.foodCell.getWorldTransformMatrix();
-    this.showTip(this.foodTip, m.tx + (VILLAGE.cell / 2) * m.scaleX, this.dock.y - 6);
+  /** Al costado del cajón de prioridades: arriba tapaba las otras filas. */
+  private placeBeside(y: number): TipPlace {
+    const { x, y: top } = this.priorityDrawer;
+    const fits = x + PRIORITIES.width + 360 < this.scale.width;
+    return {
+      x: fits ? x + PRIORITIES.width + 8 : x - 8,
+      bottom: Math.round(top + y + 34),
+      loose: true,
+      side: fits ? 'right' : 'left',
+    };
   }
 
-  private showTooltip(button: UiButton, over: boolean, beside = false): void {
-    if (!over || !button.tooltip) {
-      this.tooltip.setVisible(false);
-      return;
-    }
-    this.tooltipText.setText(button.tooltip);
-    // Margen parejo alrededor del texto: la letra pixelart pega el renglón al borde.
-    const w = Math.ceil(this.tooltipText.width) + 24;
-    const h = Math.ceil(this.tooltipText.height) + 22;
-    this.tooltipPanel.resize(w, h);
+  private peopleTip(): Tip {
+    const parts: string[] = [];
+    if (this.wounded > 0) parts.push(plural(this.wounded, 'herido', 'heridos'));
+    if (this.resting > 0) parts.push(plural(this.resting, 'descansa', 'descansan'));
+    return {
+      title: plural(this.population, 'aldeano', 'aldeanos'),
+      text: parts.length > 0 ? `${parts.join(' y ')}.` : 'Con el campo elegido, click en uno para conocerlo.',
+    };
+  }
 
-    // Por la matriz del mundo y no por `getBounds`: el botón está adentro de un
-    // contenedor (escalado en ventanas angostas) y los bounds salían corridos.
-    const m = button.getWorldTransformMatrix();
-    const half = (button.height / 2) * m.scaleY;
-    const { width } = this.scale;
-    // Al costado del cajón de prioridades: arriba tapaba las otras filas. Si
-    // a la derecha no entra, va a la izquierda.
-    if (beside) {
-      const drawer = this.priorityDrawer.x;
-      let x = drawer + PRIORITIES.width + 8 + w / 2;
-      if (x + w / 2 > width - 6) x = drawer - 8 - w / 2;
-      this.tooltip.setPosition(Math.round(x), Math.round(m.ty)).setVisible(true);
-      return;
+  private foodTip(): Tip {
+    const { status, days, production, consumption } = this.foodReport;
+    const lasts = Number.isFinite(days) ? Math.floor(days) : 0;
+    const numbers = `Alcanza para ${plural(lasts, 'día', 'días')}. Se cosechan ${production} y se comen ${consumption} por día.`;
+    const texts: Record<FoodStatus, string> = {
+      hambre: 'Se está muriendo gente de hambre. Hay que cosechar ya.',
+      poco: numbers,
+      bien: `${numbers} Si se llena, llega gente nueva.`,
+      lleno: `Al amanecer llega alguien a vivir y se lleva ${ARRIVAL.foodCost}. ${numbers}`,
+    };
+    return { title: FOOD_LOOK[status].title, text: texts[status] };
+  }
+
+  /** La regla de cuántos vienen no se cuenta en ningún lado: ver `setThreat`. */
+  private moodTip(): Tip {
+    if (this.mood === 'enemigos') {
+      return { title: `${plural(this.enemyCount, 'enemigo', 'enemigos')} en el mapa`, text: 'Van a voltear la cabaña.' };
     }
-    // Arriba del botón: todo lo que tiene ayuda está en la barra de abajo.
-    const x = Phaser.Math.Clamp(m.tx, w / 2 + 6, width - w / 2 - 6);
-    this.tooltip.setPosition(Math.round(x), Math.round(m.ty - half - h / 2 - 6)).setVisible(true);
+    return this.mood === 'bulliciosa'
+      ? { title: 'La aldea está bulliciosa', text: 'Esta noche puede haber visitas.' }
+      : { title: 'La aldea está en calma', text: 'Nada raro por ahora.' };
   }
 
   // --- Lo que pide GameScene --------------------------------------------
 
-  /** El día no tiene celda propia: lo dice el título de la noche. */
+  /** El día no tiene lugar propio: es el número de abajo del cielo. */
   setStats(stats: { money: number; population: number; food: number; day: number }): void {
     this.setStat('money', stats.money);
     this.setStat('population', stats.population);
     this.setStat('food', stats.food);
+    this.population = stats.population;
+    this.turretButton.setDisabled(stats.money < TURRET.cost);
   }
 
   /**
@@ -943,13 +950,13 @@ export class UiScene extends Phaser.Scene {
     const previous = cell.last;
     cell.last = value;
     cell.value.setText(String(value));
-    // Lo que queda de la celda después del ícono: con la plata en miles no entra a 16.
-    fitText(cell.value, VILLAGE.cell - ICON_SIZE - 10);
+    // Con la plata en miles no entra a 16: baja de tamaño antes que pisar al de al lado.
+    fitText(cell.value, cell.room);
 
     // La comida lleva el color de su estado (ver `setFood`).
-    const base = key === 'money' ? COLOR.gold : key === 'food' ? this.foodColor : COLOR.ink;
+    const base = () => (key === 'food' ? FOOD_LOOK[this.foodReport.status].color : COLOR.ink);
     if (previous === null) {
-      cell.value.setColor(base);
+      cell.value.setColor(base());
       return;
     }
 
@@ -961,75 +968,49 @@ export class UiScene extends Phaser.Scene {
       scale: { from: rise ? 1.14 : 0.92, to: 1 },
       duration: 260,
       ease: 'Back.easeOut',
-      onComplete: () => cell.value.setColor(base),
+      onComplete: () => cell.value.setColor(base()),
     });
   }
 
   /**
-   * Estado de la despensa: tiñe el número y cambia el rótulo de la celda.
+   * Estado de la despensa: cambia el dibujo de la canasta y el color del número.
    * Rojo es que ya se muere gente; amarillo, que alcanza para poco; verde, que
-   * está bien; oro con marca, que sobra y por eso llega gente nueva.
+   * sobra y por eso llega gente nueva.
    */
   setFood(report: FoodReport): void {
-    const days = Number.isFinite(report.days) ? Math.floor(report.days) : 0;
-    const numbers = `Alcanza para ${days} ${days === 1 ? 'día' : 'días'}: se cosecharon ${report.production} en el último día y la aldea come ${report.consumption} por día.`;
-    const tips: Record<FoodStatus, string> = {
-      hambre: 'No queda comida: cada minuto se muere alguien de hambre. Hay que cosechar ya.',
-      poco: `Queda poca comida. ${numbers}`,
-      bien: `${numbers}\nCon la despensa llena llega gente nueva.`,
-      lleno: `Despensa llena: al amanecer llega alguien a vivir a la aldea y la despensa paga ${ARRIVAL.foodCost} de comida por recibirlo.\n${numbers}`,
-    };
-    this.foodTip = tips[report.status];
-    if (this.foodHover) this.showFoodTip();
-
-    if (report.status === this.foodStatus) return;
-    this.foodStatus = report.status;
+    const changed = report.status !== this.foodReport.status;
+    this.foodReport = report;
+    if (!changed) return;
     const look = FOOD_LOOK[report.status];
-    this.foodColor = look.color;
-    const cell = this.stats.food;
-    cell.label.setText(look.label).setColor(report.status === 'bien' ? COLOR.muted : look.color);
-    cell.value.setColor(look.color);
+    this.foodIcon.setFrame(look.icon);
+    this.stats.food.value.setColor(look.color);
+    this.pop(this.foodIcon);
+  }
+
+  /** Un salto corto: avisa que el dibujo cambió a quien no lo estaba mirando. */
+  private pop(target: Phaser.GameObjects.Image): void {
+    this.tweens.add({ targets: target, scale: { from: T(1) * 1.3, to: T(1) }, duration: 320, ease: 'Back.easeOut' });
   }
 
   setAreas(count: number, tiles: number): void {
     this.areaCount = count;
     this.areaTiles = tiles;
-    this.refreshAreas();
-  }
-
-  private refreshAreas(): void {
-    const parts = [
-      `${this.areaCount} ${this.areaCount === 1 ? 'campo' : 'campos'}`,
-      `${this.areaTiles} tiles`,
-      `${this.pendingJobs} ${this.pendingJobs === 1 ? 'trabajo' : 'trabajos'} sin tomar`,
-    ];
-    fitText(this.areasText.setText(parts.join(' · ')), VILLAGE.width - 20);
   }
 
   /**
-   * Fase del día y cuánto le queda. El reloj es lo que deja planear: antes no
+   * Fase del día y cuánto le queda. El cielo es lo que deja planear: antes no
    * había forma de saber si daba el tiempo para una cosecha más antes de la noche.
    */
   setPhase(phase: Phase, pendingJobs: number, progress = 0): void {
-    if (pendingJobs !== this.pendingJobs) {
-      this.pendingJobs = pendingJobs;
-      this.refreshAreas();
-    }
+    this.pendingJobs = pendingJobs;
+    // Sin nada esperando no va nada: un cero ahí parecería un problema.
+    fitText(this.pendingText.setText(pendingJobs > 0 ? String(pendingJobs) : ''), T(38));
 
-    const night = phase === 'noche';
-    const total = night ? DAY_CYCLE.nightSeconds : DAY_CYCLE.daySeconds;
-    const left = Math.max(0, Math.ceil(total * (1 - progress)));
-    this.phaseLabel.setText(night ? 'NOCHE' : 'DÍA').setColor(night ? COLOR.night : COLOR.gold);
-    this.phaseValue.setText(`${left}s`);
-
-    const { barX: x, barWidth: width } = NIGHT;
-    this.phaseBar.clear();
-    this.phaseBar.fillStyle(0x0b0706, 1);
-    this.phaseBar.fillRect(x - 1, 68, width + 2, 8);
-    this.phaseBar.fillStyle(night ? 0x22344c : 0x3a2c18, 1);
-    this.phaseBar.fillRect(x, 69, width, 6);
-    this.phaseBar.fillStyle(night ? 0x7aa6d8 : 0xe8b850, 1);
-    this.phaseBar.fillRect(x, 69, Math.round(width * progress), 6);
+    this.isNight = phase === 'noche';
+    const total = this.isNight ? DAY_CYCLE.nightSeconds : DAY_CYCLE.daySeconds;
+    this.phaseLeft = Math.max(0, Math.ceil(total * (1 - progress)));
+    this.sky.setTime(this.isNight, progress);
+    this.nightValue.setColor(this.isNight ? COLOR.night : COLOR.ink);
   }
 
   /**
@@ -1041,26 +1022,22 @@ export class UiScene extends Phaser.Scene {
    */
   setCabin(ratio: number): void {
     const clamped = Phaser.Math.Clamp(ratio, 0, 1);
-    const color = clamped > 0.6 ? 0x6fae5a : clamped > 0.3 ? 0xd9a83c : 0xc0443a;
-    const { barX: x, barWidth: width } = NIGHT;
+    const [icon, color] =
+      clamped > 0.6 ? [BIG.cabana, 0x9fd27a] : clamped > 0.3 ? [BIG.cabanaDanada, 0xd9a83c] : [BIG.cabanaRuinas, 0xe8735f];
+    this.cabinIcon.setFrame(icon);
 
+    // El relleno va por debajo de `ui-vida`, que tiene 30x4 de hueco.
+    const left = -T(15);
+    const barTop = BAR.numberY + T(2);
     this.cabinBar.clear();
-    this.cabinBar.fillStyle(0x0b0706, 1);
-    this.cabinBar.fillRect(x - 1, 50, width + 2, 12);
-    this.cabinBar.fillStyle(0x3a2a22, 1);
-    this.cabinBar.fillRect(x, 51, width, 10);
-    this.cabinBar.fillStyle(color, 1);
-    this.cabinBar.fillRect(x, 51, Math.round(width * clamped), 10);
-    // Brillo de arriba: sin esto la barra se ve como un rectángulo de Paint.
-    this.cabinBar.fillStyle(0xffffff, 0.2);
-    this.cabinBar.fillRect(x, 51, Math.round(width * clamped), 2);
+    this.cabinBar.fillStyle(0x1d1613, 1).fillRect(left, barTop, T(30), T(4));
+    // Mientras quede algo se ve al menos un píxel.
+    const filled = clamped > 0 ? Math.max(1, Math.round(30 * clamped)) : 0;
+    this.cabinBar.fillStyle(color, 1).fillRect(left, barTop, T(filled), T(4));
 
-    this.cabinValue.setText(`${Math.ceil(clamped * 100)}%`);
-    this.cabinValue.setColor(clamped > 0.3 ? COLOR.ink : COLOR.bad);
-
-    // Un golpe se nota: la barra parpadea si bajó desde la última vez.
+    // Un golpe se nota: el dibujo parpadea si bajó desde la última vez.
     if (clamped < this.lastCabin) {
-      this.tweens.add({ targets: this.cabinBar, alpha: { from: 0.3, to: 1 }, duration: 180 });
+      this.tweens.add({ targets: [this.cabinBar, this.cabinIcon], alpha: { from: 0.3, to: 1 }, duration: 180 });
     }
     this.lastCabin = clamped;
   }
@@ -1069,9 +1046,9 @@ export class UiScene extends Phaser.Scene {
    * Estado de la amenaza: qué noche es y cómo está la aldea.
    *
    * La regla de cuántos vienen no se muestra en ningún lado, a propósito: el
-   * jugador la intuye. Lo único que ve es la leyenda, que cambia en el momento
-   * en que compra o pierde gente: "bulliciosa" si con la aldea como está esa
-   * noche vienen, "en calma" si no.
+   * jugador la intuye. Lo único que ve es el emblema, que cambia en el momento
+   * en que compra o pierde gente: el cuerno si con la aldea como está esa noche
+   * vienen, el farol si no.
    */
   setThreat(threat: {
     enemies: number;
@@ -1081,28 +1058,31 @@ export class UiScene extends Phaser.Scene {
     finalNight: number;
     coming: boolean;
   }): void {
-    const last = threat.night === threat.finalNight;
-    const fighting = threat.enemies > 0;
-    const loud = fighting || threat.coming;
-    const room = NIGHT.width - 20;
+    this.nightNumber = threat.night;
+    this.finalNight = threat.finalNight;
+    this.nightValue.setText(`${threat.night}/${threat.finalNight}`);
 
-    fitText(this.threatTitle.setText(last ? 'ÚLTIMA NOCHE' : `NOCHE ${threat.night} DE ${threat.finalNight}`), room);
-    this.threatTitle.setColor(loud ? COLOR.bad : COLOR.ink);
+    this.wounded = threat.wounded;
+    this.resting = threat.resting;
+    this.woundedMark.setVisible(threat.wounded > 0);
+    // Si hay de los dos, la luna baja un lugar.
+    this.restingMark.setVisible(threat.resting > 0).setY(BAR.iconY - T(threat.wounded > 0 ? 0 : 9));
 
-    const parts: string[] = [];
-    if (fighting) parts.push(`${threat.enemies} ${threat.enemies === 1 ? 'enemigo' : 'enemigos'} en el mapa`);
-    else parts.push(threat.coming ? 'la aldea está bulliciosa' : 'la aldea está en calma');
-    if (threat.wounded > 0) parts.push(`${threat.wounded} ${threat.wounded === 1 ? 'herido' : 'heridos'}`);
-    if (threat.resting > 0) parts.push(`${threat.resting} ${threat.resting === 1 ? 'descansa' : 'descansan'}`);
-    // Con heridos y descansando no entra a 12: se achica antes que salirse de la zona.
-    fitText(this.threatDetail.setText(parts.join(' · ')), room);
-    this.threatDetail.setColor(loud ? '#e8a08f' : COLOR.muted);
+    this.enemyCount = threat.enemies;
+    this.moodValue.setText(threat.enemies > 0 ? String(threat.enemies) : '');
+    const mood: Mood = threat.enemies > 0 ? 'enemigos' : threat.coming ? 'bulliciosa' : 'calma';
+    if (mood === this.mood) return;
+    const first = this.mood === null;
+    this.mood = mood;
+    this.moodIcon.setFrame(MOOD_ICON[mood]);
+    if (!first) this.pop(this.moodIcon);
   }
 
   /** Cuántos aldeanos se quedan afuera de noche; el resto se guarda en la cabaña. */
   setGuards(guards: number, population: number): void {
-    // Hasta los botones de menos y más.
-    fitText(this.guardValue.setText(`${guards} de ${population}`), NIGHT.width - 70 - this.guardValue.x);
+    this.guards = guards;
+    this.population = population;
+    fitText(this.guardValue.setText(`${guards}/${population}`), T(66));
   }
 
   /** Refleja la prioridad de cada trabajo y cuántos de cada uno esperan. */
@@ -1110,7 +1090,7 @@ export class UiScene extends Phaser.Scene {
     for (const kind of JOB_KINDS) {
       this.markPriority(kind, levels[kind]);
       const count = pending[kind];
-      this.priorityCounts[kind].setText(count > 0 ? `${count} esperan` : '').setColor(COLOR.muted);
+      fitText(this.priorityCounts[kind].setText(String(count)), 56).setColor(count > 0 ? COLOR.ink : COLOR.faint);
     }
   }
 
@@ -1126,15 +1106,19 @@ export class UiScene extends Phaser.Scene {
     this.roadButton.setSelected(mode === 'camino');
     this.deleteButton.setSelected(mode === 'borrar');
     this.turretButton.setSelected(mode === 'torreta');
+    this.showHint(HUD.hintMs);
+  }
 
-    const hints: Record<string, string> = {
-      borrar: 'BORRAR · click sobre un campo o un camino · ESC para salir',
-      camino: 'CAMINO · arrastrá para trazarlo, dobla una vez · ESC para salir',
-      torreta: 'TORRETA · click para ubicarla · necesita un guardia que la opere · ESC para salir',
-      cultivo: 'arrastrá con el botón izquierdo para marcar un campo · botón derecho: mover · rueda: zoom',
-    };
-    this.hintText.setText(hints[mode]).setColor(mode === 'cultivo' ? COLOR.muted : COLOR.gold);
-    if (this.dock) this.placeMessages();
+  /** La ayuda del modo se ve al cambiarlo y se va sola: fija era un renglón más de texto. */
+  private showHint(ms: number): void {
+    this.hintOn = true;
+    this.hintText.setText(MODE_HINT[this.mode]).setColor(this.mode === 'cultivo' ? COLOR.muted : COLOR.gold);
+    this.placeMessages();
+    this.hintEvent?.remove();
+    this.hintEvent = this.time.delayedCall(ms, () => {
+      this.hintOn = false;
+      this.placeMessages();
+    });
   }
 
   /** Muestra un mensaje breve arriba de la barra. */
@@ -1156,8 +1140,7 @@ export class UiScene extends Phaser.Scene {
 
   private refreshMute(): void {
     const muted = soundFor(this)?.muted ?? false;
-    if (this.textures.exists('ui-iconos')) this.muteButton.setIcon(muted ? ICON.mudo : ICON.sonido);
-    this.muteButton.setSelected(muted);
+    this.muteButton.setIcon(muted ? ICON.mudo : ICON.sonido);
   }
 
   /**

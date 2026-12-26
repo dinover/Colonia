@@ -60,6 +60,8 @@ src/
   render/nightSky.ts    oscuridad de noche con agujeros de luz, atardecer/amanecer
   audio/sound.ts        efectos y música sintetizados con Web Audio, sin archivos
   ui/kit.ts             paleta, letras, Panel y UiButton comunes a las escenas
+  ui/bar.ts             BarBody, reparto de lugares (Slot, arrangeBar) y SkyClock
+  ui/help.ts            HelpTip, los carteles de ayuda
   input/ShapeDrawer.ts  arrastre de rectángulo (campo) o L (camino), vista previa
   sim/jobs.ts           bolsa de trabajos derivada del estado de los tiles
   sim/villagers.ts      aldeanos: máquina de estados + intención
@@ -248,7 +250,8 @@ y `turretProblem` no deja construir encima del puesto de otra.
 - **El HUD está en otra escena y recibe el puntero por su cuenta.** Un click en
   un botón del HUD también le llega a `GameScene`. Lo que lo frena es el flag
   `uiHover` del registry, que ponen los botones en `pointerover`/`pointerout`.
-  Todo botón nuevo tiene que ser un `UiButton` de `ui/kit.ts` para heredarlo.
+  Todo botón nuevo tiene que ser un `UiButton` de `ui/kit.ts` para heredarlo; lo
+  que solo informa va con `infoZone`.
   Ojo: si la escena se cierra con el mouse encima de un botón (EMPEZAR), nunca
   llega el `pointerout`; `UiButton` limpia el flag al cerrarse la escena.
 - **Las piezas de `terrain-camino` se rotan**, así que no pueden traer sombreado
@@ -476,8 +479,8 @@ final. El logo del título es `titulo.png` (tanda 6, la mezcla E): el trigo y la
 llama sobresalen arriba, así que `TitleScene.logo()` centra la palabra y no la
 imagen. Con `ui-panel` y `ui-boton` (tanda 5) son nine-slice de borde 4 a
 escala x2: el HUD no tiene zoom, y a x1 el píxel de la interfaz sería un tercio
-del del mapa. Si faltan las texturas se dibujan con `Graphics`, así que el
-juego arranca igual sin el arte.
+del del mapa. Esas dos se dibujan con `Graphics` si faltan; las de la tanda 8
+(la barra y sus íconos) no tienen respaldo.
 
 **La letra es Press Start 2P** (`public/assets/fonts/`, OFL), la misma para
 todo. Pixelify Sans se probó y se descartó: su 5 es igual a la S. Lo que hay
@@ -491,38 +494,49 @@ que saber antes de tocar un texto:
 - No tiene negrita ni cursiva: `textStyle` pisa `fontStyle` con vacío, porque
   el navegador las inventaría deformando los píxeles.
 - Es monoespaciada y el doble de ancha que una letra común: **12 px de texto
-  son 12 px por letra**. Los anchos de las zonas de la barra en `UiScene`
-  están sacados así. Todo texto que cambia o que puede no entrar pasa por
+  son 12 px por letra**. Todo texto que cambia o que puede no entrar pasa por
   `fitText()`, que lo achica de tamaño en tamaño de la grilla.
 - Dibuja las mayúsculas con tilde como minúsculas ("DíA"). `kit.ts` parcha
   `Text.setText` para sacarles la tilde a Á É Í Ó Ú en todos los textos; la Ñ
   queda. Tampoco trae ▸ ni ▾: usar caracteres ASCII.
 
-Los íconos salen de `ui-iconos` con `iconImage()` y los cuadros de `ICON`,
-siempre a x2 (32 px): por eso solo van donde entran a ese tamaño (celdas de
-recursos, botones de órdenes, botón de sonido) y no en las filas angostas de
-la noche ni del cajón de prioridades. `iconImage()` devuelve null sin el arte, y
-quien lo usa tiene que acomodar el texto para ese caso.
+Los íconos salen de `ui-iconos-grandes` (24x24, `BIG`), `ui-iconos-chicos`
+(16x16, `SMALL`) y, el de sonido, `ui-iconos` (`ICON`), siempre a x2 con
+`iconImage()`.
 
+**La barra no tiene rótulos: arriba el dibujo, abajo el número.** Es el pedido
+del usuario, porque la versión con texto era confusa y apretada. Algo nuevo en
+la barra es una pieza (`slot`) con dibujo, número si hay algo que contar, y su
+`Tip`; no agregar palabras. Lo que se aprieta va en `plate` (placa de madera);
+lo que solo informa va apoyado en la madera. El oro es de la herramienta
+elegida y el rojo del peligro.
+
+- Las medidas van en píxeles de textura y `T()` las pasa a pantalla.
+  `arrangeBar` reparte lo que sobra, casi parejo entre las piezas, los postes
+  y los bordes.
+- **El usuario pidió aire**: que nada quede pegado al borde ni a lo de al lado.
+  La barra mide 69 píxeles de textura y el arte 60: `tallTexture()` repite filas
+  lisas (`TALLER` en `ui/bar.ts`). Si se rehace esa hoja, revisar qué filas son.
+- Un `Tip` se arma con una función y no con un texto: el cartel abierto se
+  rehace solo si cambia lo que dice. La espera (`HUD.tooltipDelayMs`) se mide con
+  `performance.now()`, porque el reloj de Phaser se atrasa a pocos fps.
+- El cartel esquiva el cajón abierto (`avoid`), y el aviso de `flash` y la ayuda
+  del modo esquivan al cartel (`dodgeHelp`).
+- Phaser reprocesa la cola del teclado si caen dos teclas en el mismo cuadro: en
+  `bindKeys` todo pasa por `always`, que atiende cada evento una vez.
 - `UiButton` no usa `active` para "modo prendido": ese campo es de `GameObject`
   y apagarlo frena el objeto. Es `setSelected`.
 - La posición de un botón adentro de un contenedor se saca de
   `getWorldTransformMatrix()`; `getBounds()` daba cualquier cosa.
-- **El HUD es una sola barra abajo** con tres zonas, cada una un contenedor
-  con el origen arriba a la izquierda: aldea, órdenes y noche, más pausa y
-  sonido en el borde. `layout()` prueba de más cómodo a más apretado: un
-  renglón con nombres en los botones de órdenes (desde ~1430 px), un renglón
-  con solo íconos (~1175), dos renglones con las órdenes abajo, y si ni así
-  entra (menos de ~770) achica la barra entera. Los botones de órdenes se
-  rehacen al cambiar entre nombre e ícono (`buildTools`), porque un
-  `UiButton` no cambia de ancho: quien los guarde tiene que volver a buscarlos
-  en `fieldButton` y compañía.
+- **El HUD es una sola barra abajo** con cuatro zonas de lugares (`village`,
+  `orders`, `night`, `side`). Por debajo de 1280 px no entra y las órdenes
+  pasan a una segunda barra arriba de la otra; por debajo de unos 800 se achica
+  entera. `barWidth()` dice cuánto necesita: si se agrega una pieza, fijarse que
+  siga entrando en 1280 en una sola fila: hoy entra justo, no sobra nada.
 - La barra entera tiene una zona que prende `uiHover`: sin eso, un click en un
   hueco entre botones marcaría un campo debajo.
-- Prioridades y registro son cajones que suben arriba de su pestaña, uno a la
-  vez. Lo que flota arriba de la barra (la ayuda del modo, el aviso de `flash`
-  y la ficha) lo acomoda `placeMessages()`; el aviso sube por encima del cajón
-  abierto (`flashTop()`).
+- Prioridades y registro son cajones que suben arriba de su botón, uno a la
+  vez. La ayuda del modo se ve unos segundos al cambiarlo (`showHint`) y se va.
 - La semilla ya no está en pantalla: se ve en el menú de pausa.
 
 ### Cómo se midió el balance
