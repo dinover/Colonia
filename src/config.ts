@@ -219,8 +219,8 @@ export const COMBAT = {
   attackSeconds: 1,
   /** A qué distancia en tiles se alcanza a pegar. Es cuerpo a cuerpo. */
   reachTiles: 1.1,
-  /** Desde qué distancia en tiles un guardia sale a interceptar. */
-  guardSightTiles: 12,
+  /** Hasta cuánto se corre cada enemigo del centro del tile, en tiles, para no taparse. */
+  crowdOffset: 0.25,
   /**
    * A qué distancia en tiles un enemigo se cruza con un aldeano y lo pelea.
    *
@@ -231,12 +231,51 @@ export const COMBAT = {
   /** Vida de la cabaña. Si cae, se termina la partida. */
   cabinHp: 200,
   villagerHp: 20,
-  enemyHp: 24,
+  /**
+   * Con la guardia en escuadras, 24 dejaba la partida entera sin un rasguño.
+   * Ojo al subirla, que hay un precipicio: con 36 el bot gana apretado y con 44
+   * pierde en la segunda invasión.
+   */
+  enemyHp: 30,
   /** Daño por golpe del enemigo; el aldeano pega esto por el multiplicador. */
   enemyDamage: 4,
   enemySpeed: 1.9,
   /** Cada cuánto un enemigo recalcula el camino, porque su blanco se mueve. */
   repathSeconds: 1.2,
+};
+
+/**
+ * Cómo pelea la guardia: en escuadras y no de a uno. Ver `sim/squads.ts`. TUNE
+ *
+ * Uno contra uno el guardia gana casi sin vida; entre tres lo bajan en dos
+ * golpes.
+ */
+export const SQUAD = {
+  /** Cuántos van juntos a un mismo enemigo, y cuántos al jefe. */
+  size: 3,
+  bossSize: 6,
+  /** Cada cuánto se reparten de nuevo. */
+  thinkSeconds: 0.5,
+  /** A qué distancia de la cabaña tiene que estar un enemigo para salirle. */
+  alertTiles: 12,
+  /** A qué distancia del medio de la cabaña esperan la invasión. */
+  rallyTiles: 4,
+  /** Cuánto puede adelantarse uno a su escuadra antes de esperarla. */
+  spreadTiles: 2.5,
+  /** Con el enemigo más cerca que esto ya no se espera a nadie. */
+  holdTiles: 4,
+  /** Cuánto más lejos sigue yendo al mismo enemigo antes que cambiar por otro. */
+  loyaltyTiles: 3,
+  /** Tope de segundos que una escuadra espera a los suyos en un punto de ronda. */
+  patrolSeconds: 25,
+  /**
+   * Con esta parte de la vida o menos se retira a la cabaña a curarse: es a un
+   * golpe de caer. Más alto parece prudente y es peor: con 0.4 media guardia se
+   * pasaba la noche adentro mientras volteaban la cabaña.
+   */
+  retreatHealth: 0.2,
+  /** Vuelve a salir esa misma noche al llegar a esta. */
+  returnHealth: 0.5,
 };
 
 /** Hambre: con comida en 0, un aldeano por vez pierde vida lentamente. */
@@ -280,6 +319,12 @@ export const WAVES = {
   riskRuns: [1, 1, 2, 2, 3],
   calmRuns: [1, 1, 2],
   finalNight: 28,
+  /**
+   * Cuánto varía, en tiles, la distancia de la que sale cada uno. Es lo que los
+   * separa en el tiempo: viniendo todos derecho y de la misma distancia llegaban
+   * a la vez, y la cabaña caía antes de que la guardia diera abasto.
+   */
+  spawnDepth: 25,
   /** La última noche trae este múltiplo de enemigos, además del jefe, y nunca menos de `finalMin`. */
   finalWaveScale: 1.3,
   finalMin: 4,
@@ -308,6 +353,11 @@ export const BOSS = {
   hpMultiplier: 6,
   damageMultiplier: 1.5,
   speedMultiplier: 0.7,
+  /**
+   * Cuántos tiles más lejos sale. Llega detrás de su tropa y con parte de la
+   * noche por delante; si sale del fondo de `WAVES.spawnDepth`, amanece antes.
+   */
+  spawnDepth: 12,
   /** Escala del sprite: tiene que leerse de lejos que ese no es uno más. */
   scale: 1.7,
 };

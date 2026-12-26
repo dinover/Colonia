@@ -1,13 +1,14 @@
 /**
  * Enemigos y oleadas.
  *
- * Aparecen de noche en el borde de lo explorado y van derecho a la aldea. Si un
+ * Aparecen de noche en el borde de lo explorado, repartidos alrededor de la
+ * aldea, y cada uno viene derecho desde su lado. Si un
  * guardia se les cruza, lo pelean; si no, siguen hasta la cabaña y se llevan
  * comida. Al amanecer los que queden se retiran: la noche es la ventana de
  * peligro y de día el mapa vuelve a estar tranquilo.
  *
  * El blanco se recalcula cada tanto y no en cada frame, porque cada recálculo
- * es un A* y los enemigos van en grupo.
+ * es un A* y pueden ser muchos.
  */
 
 import Phaser from 'phaser';
@@ -34,8 +35,8 @@ export interface EnemyContext {
   nearestVillager: (x: number, y: number, withinPixels: number) => Target | null;
   /** La cabaña: es a lo que vienen. */
   cabin: () => Target;
-  /** Próximo tile para acercarse a la cabaña, o -1 si no hay camino. */
-  stepHome: (tile: number) => number;
+  /** Próximo tile hacia la cabaña por la línea que sale de `from`, o -1 si no hay camino. */
+  stepHome: (tile: number, from: number) => number;
   /** A cuántos pasos de la cabaña quedó un tile. */
   stepsHome: (tile: number) => number;
   showImpact: (x: number, y: number) => void;
@@ -69,6 +70,13 @@ class Enemy implements Target {
   private stepFrame = 0;
   private victim: Target | null = null;
   private retired = false;
+  /** De dónde arrancó a marchar: define su línea hasta la aldea. -1 si hay que fijarla. */
+  private lane = -1;
+  /** Tile al que va marchando, o -1. Se elige uno nuevo recién al llegar. */
+  private heading = -1;
+  /** Corrimiento propio respecto del centro del tile: dos en el mismo no se tapan. */
+  private readonly offsetX = (Math.random() - 0.5) * 2 * COMBAT.crowdOffset * TILE;
+  private readonly offsetY = (Math.random() - 0.5) * 2 * COMBAT.crowdOffset * TILE;
 
   constructor(scene: Phaser.Scene, tile: number, boss = false) {
     const x = (tileX(tile) + 0.5) * TILE;
@@ -145,6 +153,9 @@ class Enemy implements Target {
     const hunting = this.victim !== null && !this.victim.gone;
 
     if (hunting) {
+      // Lo sacaron de su línea: al terminar arma una nueva desde donde quedó.
+      this.lane = -1;
+      this.heading = -1;
       const reach = tilesToPixels(COMBAT.reachTiles);
       const gap = pixelDistance(this.worldX, this.worldY, this.victim!.worldX, this.victim!.worldY);
       if (gap <= reach) this.strike(this.victim!, context);
@@ -221,15 +232,19 @@ class Enemy implements Target {
       return;
     }
 
-    const next = context.stepHome(this.tile);
-    if (next < 0) return;
-    this.stepTowards(delta, next);
+    if (this.lane < 0) this.lane = this.tile;
+    // Si levantaron algo encima del tile al que iba, ese ya no sirve.
+    if (this.heading < 0 || context.stepsHome(this.heading) < 0) {
+      this.heading = context.stepHome(this.tile, this.lane);
+      if (this.heading < 0) return;
+    }
+    if (this.stepTowards(delta, this.heading)) this.heading = -1;
   }
 
   /** Avanza hacia el centro de un tile. Devuelve true si lo alcanzó. */
   private stepTowards(delta: number, target: number): boolean {
-    const tx = (tileX(target) + 0.5) * TILE;
-    const ty = (tileY(target) + 0.5) * TILE;
+    const tx = (tileX(target) + 0.5) * TILE + this.offsetX;
+    const ty = (tileY(target) + 0.5) * TILE + this.offsetY;
 
     const dx = tx - this.sprite.x;
     const dy = ty - this.sprite.y;
@@ -344,16 +359,25 @@ export class EnemyManager {
    * Larga una invasión de `size` enemigos, más el jefe si `boss`. Cuántos y
    * cuándo lo decide `WaveCalendar`.
    *
-   * `spawnPoint` la pone la escena, que es la que sabe qué terreno hay; devuelve
-   * null si no encontró dónde, y en ese caso el enemigo simplemente no aparece.
+   * A cada uno le toca un sector distinto alrededor de la aldea, así no llegan
+   * amontonados. `spawnPoint` recibe el ángulo y la pone la escena, que es la que
+   * sabe qué terreno hay; devuelve null si no encontró dónde, y en ese caso el
+   * enemigo simplemente no aparece.
    */
-  startNight(night: number, size: number, boss: boolean, spawnPoint: () => number | null): number {
+  startNight(
+    night: number,
+    size: number,
+    boss: boolean,
+    spawnPoint: (angle: number, chief: boolean) => number | null,
+  ): number {
     let spawned = 0;
-    for (let i = 0; i < size + (boss ? 1 : 0); i++) {
-      const tile = spawnPoint();
+    const total = size + (boss ? 1 : 0);
+    const turn = Math.random();
+    for (let i = 0; i < total; i++) {
+      const chief = boss && i === size;
+      const tile = spawnPoint((turn + (i + Math.random() * 0.6) / total) * Math.PI * 2, chief);
       if (tile === null) continue;
-      // El jefe es el último en salir: llega detrás de su tropa.
-      this.enemies.push(new Enemy(this.scene, tile, boss && i === size));
+      this.enemies.push(new Enemy(this.scene, tile, chief));
       spawned++;
     }
 
@@ -382,13 +406,9 @@ export class EnemyManager {
     this.enemies.length = 0;
   }
 
-  /** Posición media de los que siguen en pie: adónde mirar cuando llega la oleada. */
-  centroid(): { x: number; y: number } | null {
-    const alive = this.enemies.filter((enemy) => !enemy.gone);
-    if (alive.length === 0) return null;
-    const x = alive.reduce((sum, enemy) => sum + enemy.worldX, 0) / alive.length;
-    const y = alive.reduce((sum, enemy) => sum + enemy.worldY, 0) / alive.length;
-    return { x, y };
+  /** Los que siguen en pie, para que la guardia se reparta. */
+  threats(): Array<{ target: Target; boss: boolean }> {
+    return this.enemies.filter((enemy) => !enemy.gone).map((enemy) => ({ target: enemy, boss: enemy.boss }));
   }
 
   /** El enemigo más cercano a un punto, para que los guardias sepan a quién ir. */

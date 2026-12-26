@@ -14,7 +14,7 @@
  */
 
 import Phaser from 'phaser';
-import { COMBAT, DAY_CYCLE, HARVEST, REST, TILE, VILLAGER } from '../config';
+import { COMBAT, DAY_CYCLE, HARVEST, REST, SQUAD, TILE, VILLAGER } from '../config';
 import { findNearestMatching, findPath, type PathQuery } from '../world/pathfinding';
 import { idx, PROP, type World } from '../world/worldgen';
 import { tileX, tileY } from '../world/areas';
@@ -29,6 +29,7 @@ import {
   type Target,
 } from './combat';
 import type { Job, JobBoard } from './jobs';
+import type { Fighter, Order } from './squads';
 
 /** Filas del spritesheet de unidades. */
 const FACE = { down: 0, up: 1, left: 2, right: 3 } as const;
@@ -61,8 +62,10 @@ export interface VillagerContext {
   isNight: () => boolean;
   /** Tile de la puerta de la cabaña: ahí se resguardan. */
   home: () => number;
-  /** Adónde mandar a un guardia a rondar. */
-  patrolTarget: () => number | null;
+  /** Adónde le toca estar a este guardia con su escuadra, o null. */
+  patrolTarget: (id: number) => number | null;
+  /** A qué enemigo lo manda su escuadra, o null. */
+  squadOrder: (id: number) => Order | null;
   /** Puesto de torreta sin reservar más cercano, o null si ya tienen todas a alguien. */
   freeTurretPost: (x: number, y: number) => number | null;
   isRoad: (tile: number) => boolean;
@@ -70,7 +73,7 @@ export interface VillagerContext {
   isRevealed: (tile: number) => boolean;
   /** El aldeano pisó un tile nuevo y ve a su alrededor. */
   revealAround: (tile: number) => void;
-  /** El enemigo más cercano al que salir a interceptar, o null. */
+  /** El enemigo más cercano a un punto, o null. */
   nearestEnemy: (x: number, y: number, withinPixels: number) => Target | null;
   showImpact: (x: number, y: number) => void;
   /** Un guardia cayó herido y se retira a curarse. */
@@ -164,7 +167,9 @@ class Villager implements Target {
   /** Días de juego que le faltan para volver a estar entero. */
   private woundedDays = 0;
   private attackIn = 0;
-  private foe: Target | null = null;
+  private repathIn = 0;
+  /** Quedó muy lastimado y se metió en la cabaña a curarse antes de volver. */
+  private retreating = false;
 
   /** Fijo como el id: 1 para todos, `RESCUE.pace` para el que llegó a la aldea vacía. */
   readonly pace: number;
@@ -193,6 +198,11 @@ class Villager implements Target {
   /** De turno, afuera y entero: es a quien los enemigos van a buscar. */
   get defending(): boolean {
     return this.onDuty && !this.gone;
+  }
+
+  /** Disponible para una escuadra: ni cubriendo una torreta ni retirándose. */
+  get available(): boolean {
+    return this.defending && this.post === null && !this.retreating;
   }
 
   set guard(value: boolean) {
@@ -379,6 +389,10 @@ class Villager implements Target {
       if (this.resting) return;
       // Los demás siguen guardados hasta que amanece o hasta que los anotan.
       if (context.isNight() && !this.assigned) return;
+      if (this.retreating && context.isNight()) {
+        if (this.hp < COMBAT.villagerHp * SQUAD.returnHealth) return;
+      }
+      this.retreating = false;
       this.leaveShelter(context);
     }
 
@@ -415,37 +429,61 @@ class Villager implements Target {
   private updateFight(delta: number, context: VillagerContext): boolean {
     if (!this.onDuty) return false;
 
-    if (!this.foe || this.foe.gone) {
-      // El que va a cubrir una torreta no se desvía a cazar: adentro pega el
-      // triple y de más lejos. Solo se defiende si se le vienen encima.
-      const sight = this.post === null ? COMBAT.guardSightTiles : COMBAT.encounterTiles;
-      this.foe = context.nearestEnemy(this.worldX, this.worldY, tilesToPixels(sight));
+    if (!this.retreating && this.hp <= COMBAT.villagerHp * SQUAD.retreatHealth) {
+      this.retreating = true;
+      // Si iba a una torreta, que la cubra otro.
+      this.post = null;
+      this.stopWalking();
     }
-    if (!this.foe) return false;
+    // Se va sin pelear: camina más rápido que ellos.
+    if (this.retreating) return false;
 
-    const gap = pixelDistance(this.worldX, this.worldY, this.foe.worldX, this.foe.worldY);
-    if (gap <= tilesToPixels(COMBAT.reachTiles)) {
+    // El que va a cubrir una torreta no se desvía a cazar: adentro pega el
+    // triple y de más lejos. Solo se defiende si se le vienen encima.
+    const order = this.post === null ? context.squadOrder(this.id) : null;
+    const close = context.nearestEnemy(
+      this.worldX,
+      this.worldY,
+      tilesToPixels(this.post === null ? COMBAT.reachTiles : COMBAT.encounterTiles),
+    );
+    const foe = order?.target ?? close;
+    if (!foe) {
+      // Cayó el que perseguía: que no siga caminando hasta donde estaba.
+      if (this.intent === 'fight') this.stopWalking();
+      return false;
+    }
+
+    // Le pega al suyo si llega, y si no al que tenga encima.
+    const reach = tilesToPixels(COMBAT.reachTiles);
+    const inReach = (t: Target) => pixelDistance(this.worldX, this.worldY, t.worldX, t.worldY) <= reach;
+    const victim = inReach(foe) ? foe : close && inReach(close) ? close : null;
+    if (victim) {
       if (this.attackIn <= 0) {
         this.attackIn = COMBAT.attackSeconds;
-        this.foe.hurt(COMBAT.enemyDamage * COMBAT.villagerDamageMultiplier);
-        context.showImpact(this.foe.worldX, this.foe.worldY);
+        victim.hurt(COMBAT.enemyDamage * COMBAT.villagerDamageMultiplier);
+        context.showImpact(victim.worldX, victim.worldY);
         context.onLife({ kind: 'golpe', id: this.id });
       }
       this.bar.update(this.worldX, this.worldY, this.hp / COMBAT.villagerHp);
       return true;
     }
 
+    if (order?.hold) {
+      this.sprite.setFrame(unitFrame(this.sprite, this.facing, 0));
+      this.bar.update(this.worldX, this.worldY, this.hp / COMBAT.villagerHp);
+      return true;
+    }
+
     // Todavía lejos: encarar. Se repite el camino seguido porque el otro se mueve.
-    if (this.intent !== 'fight' || this.pathStep >= this.path.length) {
-      const goal = idx(
-        Math.floor(this.foe.worldX / TILE),
-        Math.floor(this.foe.worldY / TILE),
-      );
+    this.repathIn -= delta;
+    if (this.intent !== 'fight' || this.repathIn <= 0) {
+      this.repathIn = COMBAT.repathSeconds / 2;
+      const goal = idx(Math.floor(foe.worldX / TILE), Math.floor(foe.worldY / TILE));
       const path = findPath(this.tile, goal, context.patrolQuery);
       if (path) this.startWalking(path, 'fight');
     }
 
-    this.updateWalking(delta, context);
+    if (this.intent === 'fight' && this.path.length > 0) this.updateWalking(delta, context);
     this.bar.update(this.worldX, this.worldY, this.hp / COMBAT.villagerHp);
     return true;
   }
@@ -463,7 +501,7 @@ class Villager implements Target {
   private fall(context: VillagerContext): void {
     this.woundedDays = COMBAT.woundedHealDays;
     this.hp = 0;
-    this.foe = null;
+    this.retreating = false;
     this.post = null;
     if (this.job) {
       context.jobs.unclaim(this.job);
@@ -484,7 +522,7 @@ class Villager implements Target {
     this.idleWait = IDLE_RETRY;
 
     if (context.isNight()) {
-      if (this.onDuty) this.takePostOrPatrol(context);
+      if (this.onDuty && !this.retreating) this.takePostOrPatrol(context);
       else this.goHome(context);
       return;
     }
@@ -509,8 +547,9 @@ class Villager implements Target {
     }
 
     const target = this.path[this.pathStep];
-    const tx = (tileX(target) + 0.5) * TILE;
-    const ty = (tileY(target) + 0.5) * TILE;
+    const spread = this.formationOffset();
+    const tx = (tileX(target) + 0.5) * TILE + spread.x;
+    const ty = (tileY(target) + 0.5) * TILE + spread.y;
 
     let speed = VILLAGER.speed * TILE;
     if (context.isRoad(target)) speed *= VILLAGER.roadSpeed;
@@ -531,6 +570,18 @@ class Villager implements Target {
     this.sprite.y += (dy / distance) * move;
     this.face(dx, dy);
     this.animateStep(delta);
+  }
+
+  /**
+   * Corrimiento propio dentro del tile mientras anda con su escuadra: van al
+   * mismo lado por el mismo camino, y sin esto tres se verían como uno. Sale del
+   * id con el ángulo áureo, que separa bien a los de números seguidos.
+   */
+  private formationOffset(): { x: number; y: number } {
+    if (this.intent !== 'patrol' && this.intent !== 'fight') return { x: 0, y: 0 };
+    const angle = this.id * 2.4;
+    const radius = COMBAT.crowdOffset * TILE;
+    return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
   }
 
   /** ¿Cambió algo que haga que este viaje ya no tenga sentido? */
@@ -654,14 +705,14 @@ class Villager implements Target {
   }
 
   /**
-   * Manda al guardia a otro punto de lo ya explorado.
+   * Manda al guardia adonde va su escuadra, siempre por lo ya explorado.
    *
    * Usa `patrolQuery`, que no deja pisar niebla: un guardia no explora, recorre
    * lo conocido. Como el camino cuesta menos que el pasto, el A* lo hace ir por
    * los bordes pavimentados cuando le quedan de paso.
    */
   private goPatrol(context: VillagerContext): void {
-    const target = context.patrolTarget();
+    const target = context.patrolTarget(this.id);
     if (target === null || target === this.tile) return;
 
     const path = findPath(this.tile, target, context.patrolQuery);
@@ -684,7 +735,6 @@ class Villager implements Target {
     this.sheltered = true;
     this.intent = 'none';
     this.state = 'idle';
-    this.foe = null;
     this.sprite.setVisible(false);
     this.torch.setVisible(false);
     this.bar.update(0, 0, 1);
@@ -789,7 +839,6 @@ class Villager implements Target {
     this.operating = true;
     this.intent = 'none';
     this.state = 'idle';
-    this.foe = null;
     this.sprite.setVisible(false);
     this.torch.setVisible(false);
     this.bar.update(0, 0, 1);
@@ -908,6 +957,11 @@ export class VillagerManager {
     const villager = this.villagers.find((v) => v.id === id);
     if (!villager) return null;
     return { x: villager.worldX, y: villager.worldY, visible: villager.visible };
+  }
+
+  /** Los que puede repartir `Squads`: de turno, afuera y sin torreta. */
+  fighters(): Fighter[] {
+    return this.villagers.filter((villager) => villager.available);
   }
 
   /** Los de guardia afuera y enteros cerca de un punto, del más cercano al más lejano. */

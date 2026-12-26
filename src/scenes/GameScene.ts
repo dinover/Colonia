@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import {
   BIOME,
+  BOSS,
   COMBAT,
   CROP,
   MAP_H,
@@ -12,6 +13,7 @@ import {
   TILE,
   TURRET,
   VILLAGER,
+  WAVES,
   RESCUE,
   ZOOM,
   type Difficulty,
@@ -33,6 +35,7 @@ import { VillagerManager, type LifeEvent, type VillagerContext } from '../sim/vi
 import { Society, type Decision, type SocietyHooks } from '../sim/social';
 import { Bubbles } from '../render/bubbles';
 import { EnemyManager, WaveCalendar, type EnemyContext } from '../sim/enemies';
+import { Squads, type SquadContext } from '../sim/squads';
 import { TurretManager, type TurretContext } from '../sim/turrets';
 import type { Target } from '../sim/combat';
 import { FlowField } from '../world/flowfield';
@@ -73,6 +76,8 @@ export class GameScene extends Phaser.Scene {
   private jobs!: JobBoard;
   private villagers!: VillagerManager;
   private enemies!: EnemyManager;
+  private readonly squads = new Squads();
+  private squadContext!: SquadContext;
   private colony!: Colony;
   private villagerContext!: VillagerContext;
   private enemyContext!: EnemyContext;
@@ -234,6 +239,7 @@ export class GameScene extends Phaser.Scene {
     const seconds = delta / 1000;
 
     this.colony.update(seconds, this.colonyHooks);
+    this.squads.update(seconds, this.squadContext);
     this.villagers.update(seconds, this.villagerContext);
     this.enemies.update(seconds, this.enemyContext, (x, y, boss) => this.onEnemyKilled(x, y, boss));
     this.turrets.update(seconds, this.turretContext);
@@ -437,6 +443,14 @@ export class GameScene extends Phaser.Scene {
       cost,
     };
 
+    this.squadContext = {
+      fighters: () => this.villagers.fighters(),
+      threats: () => this.enemies.threats(),
+      centre: () => idx(cabin.x + 1, cabin.y + 1),
+      patrolTarget: () => this.patrolTarget(),
+      standable: patrolQuery.walkable,
+    };
+
     this.villagerContext = {
       world: this.world,
       crops: this.crops,
@@ -445,7 +459,8 @@ export class GameScene extends Phaser.Scene {
       patrolQuery,
       isNight: () => this.colony.isNight,
       home: () => this.homeTile,
-      patrolTarget: () => this.patrolTarget(),
+      patrolTarget: (id) => this.squads.patrolFor(id, this.squadContext),
+      squadOrder: (id) => this.squads.orderFor(id),
       freeTurretPost: (x, y) =>
         this.turrets.freePost(x, y, (post) => this.villagers.isPostTaken(post)),
       isRoad: (tile) => this.road[tile] > 0,
@@ -499,7 +514,7 @@ export class GameScene extends Phaser.Scene {
       pathQuery: enemyPathQuery,
       nearestVillager: (x, y, within) => this.villagers.nearestOutside(x, y, within),
       cabin: () => this.cabinTarget,
-      stepHome: (tile) => this.enemyFlow.next(tile),
+      stepHome: (tile, from) => this.enemyFlow.next(tile, from),
       stepsHome: (tile) => this.enemyFlow.stepsFrom(tile),
       showImpact: (x, y) => this.fx.impact(x, y),
       onCabinHit: (boss) => {
@@ -528,7 +543,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * Adónde mandar a un guardia.
+   * Adónde mandar a una escuadra a rondar.
    *
    * Sortea una de las anclas (la cabaña o alguna de las áreas de cultivo) y da
    * una vuelta a su alrededor. Antes se sorteaba sobre todo el mapa explorado y
@@ -578,7 +593,7 @@ export class GameScene extends Phaser.Scene {
     const boss = this.waves.isFinalNight(night);
     this.society?.nightfall(night, size > 0, this.villagers.guardCount);
     if (size === 0 && !boss) return;
-    const spawned = this.enemies.startNight(night, size, boss, () => this.enemySpawnPoint());
+    const spawned = this.enemies.startNight(night, size, boss, (angle, chief) => this.enemySpawnPoint(angle, chief));
     if (spawned === 0) return;
 
     this.audio?.play('cuerno');
@@ -592,8 +607,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   private lookAtWave(): void {
-    const where = this.enemies.centroid();
-    if (!where) return;
+    // Vienen de todos lados: se mira al que está más cerca, que es el primero
+    // que va a llegar. El promedio de todos caería en el medio de la aldea.
+    const first = this.enemies.nearest(this.cabinTarget.worldX, this.cabinTarget.worldY, Infinity);
+    if (!first) return;
+    const where = { x: first.worldX, y: first.worldY };
 
     const cam = this.cameras.main;
     const back = { x: cam.midPoint.x, y: cam.midPoint.y };
@@ -695,16 +713,17 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * Dónde aparece un enemigo: lejos de la cabaña y afuera de lo explorado.
+   * Dónde aparece un enemigo: lejos de la cabaña, afuera de lo explorado y del
+   * lado que le tocó. Si de ese lado no hay lugar, sale de cualquiera.
    *
    * Salen de la oscuridad, no del medio del campo sembrado. Si el jugador
    * exploró tanto que no queda niebla cerca, se cae al anillo de distancia igual.
    */
-  private enemySpawnPoint(): number | null {
+  private enemySpawnPoint(side: number, chief: boolean): number | null {
     const ring = VILLAGER.exploreRange + 6;
     for (let attempt = 0; attempt < 60; attempt++) {
-      const angle = Math.random() * Math.PI * 2;
-      const distance = ring + Math.random() * 10;
+      const angle = attempt < 20 ? side + (Math.random() - 0.5) * 0.3 : Math.random() * Math.PI * 2;
+      const distance = ring + (chief ? BOSS.spawnDepth : Math.random() * WAVES.spawnDepth);
       const x = Math.round(tileX(this.homeTile) + Math.cos(angle) * distance);
       const y = Math.round(tileY(this.homeTile) + Math.sin(angle) * distance);
       if (!inBounds(x, y)) continue;

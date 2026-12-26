@@ -90,7 +90,7 @@ más lo que se cosechó en el último día contra lo que come la aldea:
 Pasando el mouse por la comida se ve la cuenta.
 
 De noche la mitad de la aldea (redondeando para abajo) hace la guardia: agarran
-una antorcha, se ponen la armadura y rondan todo el terreno explorado sin
+una antorcha, se ponen la armadura y rondan de a tres lo que hay que cuidar, sin
 meterse en la niebla. El resto se guarda en la cabaña hasta que amanezca. Con
 el botón se cambia cuántos hacen la guardia.
 
@@ -106,10 +106,12 @@ de la barra, al lado del cielo, dice cómo está: *en calma* (un farol) si esa
 noche no viene nadie, *bulliciosa* (un cuerno sonando) si viene una invasión.
 Cuántos vienen y qué noches no se dice: hay que aprenderlo jugando.
 
-Los enemigos aparecen en la oscuridad del borde del mapa (se los ve venir por los ojos), cruzan
-el río a nado y van derecho a voltear la cabaña; solo se desvían si se cruzan de
-frente con un aldeano. Los guardias salen a interceptarlos. Un aldeano que cae no
-muere: queda herido un par de días y recién después vuelve a trabajar. Estar
+Los enemigos aparecen en la oscuridad (se los ve venir por los ojos), repartidos
+alrededor de la aldea: cada uno viene derecho desde su lado, cruza el río a nado
+y va a voltear la cabaña; solo se desvía si se cruza de frente con un aldeano.
+Los guardias se plantan alrededor de la cabaña y salen a interceptarlos **en
+grupo**, de a dos o tres contra uno. El que queda a un golpe de caer se mete en
+la cabaña a curarse un poco y vuelve a salir. Un aldeano que cae no muere: queda herido un par de días y recién después vuelve a trabajar. Estar
 adentro de la cabaña protege, así que mandar a todos de guardia es tan mala idea
 como no mandar a nadie. **Si la cabaña se queda sin vida, se terminó la partida.**
 
@@ -159,7 +161,7 @@ Andando:
 - Ciclo día/noche con consumo diario de comida y muertes por hambre
 - Exploración automática cuando no hay trabajo, con límite de distancia
 - Turno de guardia nocturno: por defecto la mitad de la aldea, con antorcha que
-  ilumina y ronda por todo lo explorado; el resto se resguarda en la cabaña.
+  ilumina y en escuadras de tres; el resto se resguarda en la cabaña.
   El que hizo guardia descansa al día siguiente y se cura de a poco
 - Estado de la despensa en cuatro colores, y gente que llega sola cuando está
   llena
@@ -170,7 +172,7 @@ Andando:
 - Segunda chance: con la aldea vacía y sin plata se muda un aldeano que hace
   todo al doble
 - Combate cuerpo a cuerpo con barras de vida, chispazo y destello blanco al
-  golpear; los enemigos vadean el río, van a voltear la cabaña y se desvían solo
+  golpear; los enemigos llegan cada uno por su lado, vadean el río, van a voltear la cabaña y se desvían solo
   si se cruzan a alguien, y al caer se deshacen en humo
 - Aldeanos heridos que se retiran a convalecer un par de días
 - Torretas: se ubican con el mouse, cuestan plata, ocupan 2x2 y disparan
@@ -228,11 +230,14 @@ Pendiente (en orden sugerido):
   que juega acelerado, normal se gana si se invierte en torretas y se pierde en
   la última noche si no; en difícil el bot pierde con la plata sin gastar. Todo
   está en `config.ts` marcado con `TUNE`.
-- **Las invasiones según la población se midieron con un solo bot**: en normal
-  gana con la cabaña a un 40%, con 13 invasiones (antes eran 7). Pero el bot
-  llega a 66 aldeanos y la última noche trae 43 enemigos: la población crece
-  mucho con la despensa llena, y eso ahora pesa doble porque atrae enemigos.
-  Hay que jugarlo y ver si conviene frenar las llegadas o poner un techo a las
+- **La pelea en escuadras se midió con un solo bot y una semilla**: en normal
+  gana con la cabaña intacta y algún herido suelto, y en difícil llega hasta la
+  última noche y pierde. Quizás normal quedó fácil. La perilla es
+  `COMBAT.enemyHp`, y es sensible: ver el comentario.
+- **Los heridos siguen ocupando su lugar en la guardia**: con 4 anotados y 2
+  heridos salen 2, aunque haya aldeanos sanos durmiendo.
+- La población crece mucho con la despensa llena, y eso atrae enemigos. Hay que
+  jugarlo y ver si conviene frenar las llegadas o poner un techo a las
   invasiones.
 - **Falta volver a medir el balance** con el descanso de los guardias y la gente
   que llega con la despensa llena. Con la guardia por defecto en media aldea,
@@ -280,6 +285,7 @@ src/
   sim/jobs.ts           bolsa de trabajos derivada del estado de los tiles
   sim/villagers.ts      aldeanos: trabajar, explorar, resguardarse, pelear
   sim/enemies.ts        enemigos y calendario de oleadas
+  sim/squads.ts         escuadras: a quién va cada grupo de guardias y por dónde ronda
   sim/turrets.ts        torretas: apuntan y disparan si hay quien las opere
   sim/combat.ts         lo que comparten los dos bandos: blancos y barra de vida
   sim/colony.ts         dinero, comida, ciclo día/noche, hambre y estado de la despensa

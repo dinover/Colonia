@@ -66,6 +66,7 @@ src/
   sim/jobs.ts           bolsa de trabajos derivada del estado de los tiles
   sim/villagers.ts      aldeanos: máquina de estados + intención
   sim/enemies.ts        enemigos y calendario de oleadas
+  sim/squads.ts         escuadras: qué enemigo le toca a cada grupo y dónde rondan
   sim/turrets.ts        torretas, su puesto de operador y el disparo
   sim/combat.ts         tipos y barra de vida comunes a los dos bandos
   sim/colony.ts         dinero, comida, ciclo día/noche, hambre, estado de la despensa
@@ -157,6 +158,18 @@ Reglas que vienen del diseño y no hay que romper:
   chico es la regla, no un descuido.
 - Los enemigos **cruzan el río**; los aldeanos no. Por eso hay dos
   `PathQuery` distintas en `setupSimulation()`.
+- **Los enemigos llegan separados**, en lugar y en tiempo. `startNight` le da a
+  cada uno un sector alrededor de la aldea, `WAVES.spawnDepth` los saca de
+  distancias distintas y `FlowField.next(tile, from)` elige, entre los caminos
+  igual de cortos, el pegado a la recta desde donde salió. Si se elige siempre el
+  primer vecino que sirve, terminan todos en la misma fila.
+- **La guardia pelea en escuadras** (`Squads`). `Squads` no mueve a nadie:
+  contesta `orderFor(id)` (a quién ir y si hay que esperar a los demás) y
+  `patrolFor(id)` (dónde estar), y el aldeano obedece. El que va a una torreta no
+  entra en el reparto. Ningún guardia tiene que salir solo a buscar pelea.
+- El guardia se retira a curarse recién a un golpe de caer
+  (`SQUAD.retreatHealth`). Con el doble, media guardia pasaba la noche adentro y
+  la cabaña se caía.
 - Estar adentro de la cabaña protege de verdad: `Villager.gone` deja afuera a
   los resguardados y a los heridos, y los enemigos no los ven.
 
@@ -194,7 +207,7 @@ con `pace` 2. El `pace` multiplica el `delta` entero de `Villager.update`, así
 que todo lo que hace va al doble sin tocar cada sistema. Se guarda en
 `VillagerSave.pace`, opcional para no romper las partidas de antes.
 
-Los guardias rondan alrededor de `guardAnchors` (la cabaña, el centro de cada
+Las escuadras rondan alrededor de `guardAnchors` (la cabaña, el centro de cada
 campo y cada torreta), no de todo el mapa explorado. Cuando existan más
 construcciones, cada una tiene que sumar su ancla ahí.
 
@@ -550,8 +563,12 @@ y `scene.createRoad(check)`, y las torretas con `scene.buildTurret(origen)`.
 El bot armaba áreas de 6x6 con anillo de camino, así que un campo de 6x6
 ahora son 36 tiles de cultivo y no 16: el balance hay que volver a medirlo.
 Además, `await import('/src/config.ts')` devuelve el mismo módulo que usa el
-juego, así que se pueden probar valores en vivo sin tocar el archivo. Dos
-cuidados: los `delayedCall` corren en tiempo real, así que el cartel del final
+juego, así que se pueden probar valores en vivo sin tocar el archivo. **Pero si
+`config.ts` se editó con el server andando, el juego usa otra copia**
+(`config.ts?t=…`) y ese import a secas cambia una que nadie lee, sin avisar: sacar
+la URL de adentro de `/src/sim/enemies.ts` tal como la sirve Vite, o reiniciar el
+server. Para comparar contra lo publicado: `git archive HEAD` a una carpeta
+temporal y otro Vite en otro puerto. Dos cuidados: los `delayedCall` corren en tiempo real, así que el cartel del final
 aparece recién después de que el loop termina; y el loop no puede pasar de los
 30 s del `javascript_tool`, hay que partirlo en tandas.
 
