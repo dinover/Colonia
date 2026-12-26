@@ -275,6 +275,17 @@ class Villager implements Target {
     return this.woundedDays > 0;
   }
 
+  /**
+   * Herido de una noche anterior: no cuenta para armar la guardia.
+   *
+   * El que cayó esta misma noche no entra acá hasta que amanece, y sigue
+   * ocupando su lugar. Si se lo reemplazara en el momento, los que duermen
+   * saldrían de a uno a meterse en una pelea perdida.
+   */
+  get convalescent(): boolean {
+    return this.wounded && this.woundedDays < COMBAT.woundedHealDays;
+  }
+
   /** ¿Pasa el día en la cabaña por la guardia de anoche? */
   get isResting(): boolean {
     return this.resting && !this.wounded;
@@ -911,7 +922,7 @@ export class VillagerManager {
 
   /**
    * Vuelve a poblar la aldea desde una partida guardada. El orden importa: los
-   * primeros de la lista son los anotados para la guardia (`applyGuards`).
+   * primeros sanos de la lista son los anotados para la guardia (`applyGuards`).
    */
   restore(
     saves: VillagerSave[],
@@ -1001,6 +1012,8 @@ export class VillagerManager {
     for (const villager of this.villagers) {
       if (villager.startDay()) healed.push(villager.id);
     }
+    // Los que cayeron anoche dejan su lugar y los que se curaron lo recuperan.
+    this.applyGuards();
     return healed;
   }
 
@@ -1043,11 +1056,16 @@ export class VillagerManager {
     return best;
   }
 
+  /**
+   * Anota para la guardia a los primeros de la lista que estén sanos. Si no
+   * alcanzan, salen menos.
+   */
   private applyGuards(): void {
-    const guards = this.guardCount;
-    this.villagers.forEach((villager, i) => {
-      villager.guard = i < guards;
-    });
+    let left = this.guardCount;
+    for (const villager of this.villagers) {
+      villager.guard = left > 0 && !villager.convalescent;
+      if (villager.guard) left--;
+    }
   }
 
   update(deltaSeconds: number, context: VillagerContext): void {

@@ -167,6 +167,9 @@ Reglas que vienen del diseño y no hay que romper:
   contesta `orderFor(id)` (a quién ir y si hay que esperar a los demás) y
   `patrolFor(id)` (dónde estar), y el aldeano obedece. El que va a una torreta no
   entra en el reparto. Ningún guardia tiene que salir solo a buscar pelea.
+- **La guardia se arma con los sanos, y se rearma recién al amanecer**
+  (`applyGuards`, `convalescent`). El que cae de noche conserva su lugar hasta
+  la mañana: reemplazarlo en el momento despertaría a la aldea de a uno.
 - El guardia se retira a curarse recién a un golpe de caer
   (`SQUAD.retreatHealth`). Con el doble, media guardia pasaba la noche adentro y
   la cabaña se caía.

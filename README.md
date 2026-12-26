@@ -92,7 +92,8 @@ Pasando el mouse por la comida se ve la cuenta.
 De noche la mitad de la aldea (redondeando para abajo) hace la guardia: agarran
 una antorcha, se ponen la armadura y rondan de a tres lo que hay que cuidar, sin
 meterse en la niebla. El resto se guarda en la cabaña hasta que amanezca. Con
-el botón se cambia cuántos hacen la guardia.
+el botón se cambia cuántos hacen la guardia. Si alguno está herido, a la noche
+siguiente lo reemplaza un aldeano sano.
 
 **El que hace la guardia pasa el día siguiente descansando** en la cabaña: no
 trabaja el campo, y adentro se cura de a poco de lo que le hayan pegado. A la
@@ -234,8 +235,6 @@ Pendiente (en orden sugerido):
   gana con la cabaña intacta y algún herido suelto, y en difícil llega hasta la
   última noche y pierde. Quizás normal quedó fácil. La perilla es
   `COMBAT.enemyHp`, y es sensible: ver el comentario.
-- **Los heridos siguen ocupando su lugar en la guardia**: con 4 anotados y 2
-  heridos salen 2, aunque haya aldeanos sanos durmiendo.
 - La población crece mucho con la despensa llena, y eso atrae enemigos. Hay que
   jugarlo y ver si conviene frenar las llegadas o poner un techo a las
   invasiones.
