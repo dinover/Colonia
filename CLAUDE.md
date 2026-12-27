@@ -378,6 +378,15 @@ cosecha entra por `Colony.addFood` y no sumando a `food` a mano. Con `lleno`
 al amanecer llega un aldeano gratis (`GameScene.welcomeNewcomer`), uno por día
 como mucho, y la despensa paga `ARRIVAL.foodCost`.
 
+Sembrar (`FOOD.seedPerTile`) y los caminos (`ROAD.foodPerTile`) gastan comida.
+**Nada que gaste comida puede dejarla en cero**, porque en cero se muere gente en
+el acto: preguntar siempre con `Colony.canSpendFood`. La semilla con la despensa
+vacía sale gratis, a propósito: si no, una aldea que tocó fondo no se levanta. La
+semilla se resta de lo producido, y el camino no. El costo del camino lo mira
+`GameScene.evaluateRoad` y no `RoadNetwork`, para que la carga no lo pague. Medido
+con el bot: la aldea crece más despacio y termina con la mitad de comida
+guardada, pero gana igual en normal y en difícil.
+
 ### Guardado
 
 `save/savegame.ts` tiene la forma del archivo (`SaveData`) y el acceso a
@@ -407,7 +416,7 @@ como mucho, y la despensa paga `ARRIVAL.foodCost`.
 
 ### Vida de los aldeanos
 
-`sim/social.ts` (`Society`) es un experimento que **no toca el juego**: el
+`sim/social.ts` (`Society`) es un experimento que, salvo los hijos, **no toca el juego**: el
 plan y sus reglas están en `PLAN-VIDA-ALDEANOS.md`. Para no romperlo:
 
 - **`Society` no conoce a los aldeanos ni al mundo.** Recibe ids y eventos.
@@ -418,7 +427,8 @@ plan y sus reglas están en `PLAN-VIDA-ALDEANOS.md`. Para no romperlo:
 - **Tiene su propio `Rng`, con semilla propia y guardado en la partida.**
   Si usara `Math.random` le movería la secuencia al resto del juego y la
   misma semilla daría otra partida. La prueba es correr el bot con
-  `scene.society = null` y sin tocarlo: tienen que dar la misma cosecha.
+  `scene.society = null` y con `society.grownChildren` devolviendo `[]`: tienen que
+  dar la misma cosecha.
 - Los `id` de aldeano no se reusan nunca, ni los de los muertos
   (`VillagerManager.nextId`, que se guarda): los recuerdos los nombran.
 - Nada se inventa para atrás: cada uno arranca sin recuerdos y sin historia
@@ -433,8 +443,16 @@ plan y sus reglas están en `PLAN-VIDA-ALDEANOS.md`. Para no romperlo:
   salen unos 30 globitos y 25 comentarios.
 - Los comentarios salen por `flash` con unos segundos de demora, para no
   tapar el aviso propio de la acción que los provocó.
-- Un click quieto con *Cultivo* sobre un aldeano abre su ficha y **cancela**
-  el dibujo, que si no marcaría un campo de un tile.
+- Un click quieto sobre un aldeano abre su ficha. Con *Cultivo* o *Camino* además
+  **cancela** el dibujo.
+- **La familia sale de `Person.parents`**: hijos y hermanos se buscan al revés con
+  `kinOf`. Los del mismo linaje no se juntan (`sameBlood`).
+- **Un nacimiento suma un aldeano** (`grownChildren` y `GameScene.welcomeChildren`),
+  además del que llega con la despensa llena. Es pedido del usuario y es lo único
+  de `Society` que cambia la partida.
+- **"Triste" es un estado y no un ánimo bajo** (`Person.grief`, por `SOCIAL.grief`);
+  el ánimo bajo se lee "desanimado". Hoy solo se ve. Cuando afecte al juego, la
+  simulación tiene que preguntar por `Society.isSad(id)`.
 - Para mirar historias desde la consola: `scene.society.of(id)` y
   `scene.society.card(id)`.
 
@@ -499,7 +517,7 @@ nada salvo ESC y M: con el mundo frenado, la barra seguiría mandando órdenes.
 
 ### Cómo se reinicia una partida
 
-"Jugar otra vez" **recarga la página** con `?seed=…&dif=…` en vez de reiniciar
+"Repetir semilla", en el cartel final, **recarga la página** con `?seed=…&dif=…` en vez de reiniciar
 las escenas, y salir al título desde la pausa también recarga, sin parámetros. Phaser reusa la instancia de `GameScene` al reiniciarla y los
 campos inicializados en la clase no vuelven a correr, así que cada campo
 olvidado sería una segunda partida rara. Si algún día hace falta reiniciar sin
@@ -610,6 +628,8 @@ elegida y el rojo del peligro.
   `bindKeys` todo pasa por `always`, que atiende cada evento una vez.
 - `UiButton` no usa `active` para "modo prendido": ese campo es de `GameObject`
   y apagarlo frena el objeto. Es `setSelected`.
+- Se arranca con el modo `ninguno`: sin herramienta, el botón izquierdo mueve el
+  mapa. Apretar de nuevo un botón de modo, o ESC, vuelve ahí.
 - La posición de un botón adentro de un contenedor se saca de
   `getWorldTransformMatrix()`; `getBounds()` daba cualquier cosa.
 - **El HUD es una sola barra abajo** con cuatro zonas de lugares (`village`,

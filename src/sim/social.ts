@@ -2,10 +2,11 @@
  * Vida social de los aldeanos: nombres, recuerdos, relaciones, familia y ánimo.
  *
  * Es un experimento (ver `PLAN-VIDA-ALDEANOS.md`) y por eso vive aparte: la
- * simulación no lo lee nunca. Los aldeanos avisan lo que les pasa
+ * simulación no lo lee, salvo para sumar a los hijos que ya crecieron
+ * (`grownChildren`). Los aldeanos avisan lo que les pasa
  * (`LifeEvent`), `GameScene` avisa lo que le pasa a la aldea y lo que decide el
  * jugador, y acá se lleva la cuenta. Borrar este archivo y sus llamadas deja el
- * juego exactamente igual.
+ * juego igual, solo que sin nacimientos.
  *
  * Tres reglas del plan que explican varias decisiones de abajo:
  * - Nada viene de antes de la aldea: todo recuerdo es algo que pasó acá.
@@ -34,6 +35,7 @@ type MemoryKind =
   | 'culpa'
   | 'curado'
   | 'muerte-pareja'
+  | 'muerte-familiar'
   | 'muerte-amigo'
   | 'muerte'
   | 'discusion'
@@ -45,6 +47,8 @@ type MemoryKind =
   | 'paces'
   | 'pareja'
   | 'hijo'
+  | 'crecio'
+  | 'crio'
   | 'saber';
 
 interface Memory {
@@ -73,6 +77,7 @@ const MEMORY: Record<MemoryKind, { weight: number; mood: number }> = {
   culpa: { weight: 5, mood: -8 },
   curado: { weight: 3, mood: 8 },
   'muerte-pareja': { weight: 10, mood: -45 },
+  'muerte-familiar': { weight: 10, mood: -40 },
   'muerte-amigo': { weight: 8, mood: -25 },
   muerte: { weight: 4, mood: -10 },
   discusion: { weight: 4, mood: -6 },
@@ -84,6 +89,8 @@ const MEMORY: Record<MemoryKind, { weight: number; mood: number }> = {
   paces: { weight: 4, mood: 6 },
   pareja: { weight: 9, mood: 20 },
   hijo: { weight: 9, mood: 20 },
+  crecio: { weight: 6, mood: 10 },
+  crio: { weight: 9, mood: 20 },
   saber: { weight: 8, mood: 15 },
 };
 
@@ -102,9 +109,23 @@ interface Person {
   /** Día en que se juntaron, para saber cuándo pueden esperar un hijo. */
   partnerSince: number | null;
   expecting: boolean;
+  expectingSince: number | null;
+  /** Día en que se les sumó el último hijo, para espaciarlos. */
+  lastChild: number | null;
+  /** Los dos padres si nació en la aldea, o vacío. Los hijos se buscan al revés. */
+  parents: number[];
+  grief: Grief | null;
+}
+
+/** Está triste por la muerte de alguien, hasta el día `until` incluido. */
+interface Grief {
+  who: number;
+  until: number;
 }
 
 type RelationType = 'conocido' | 'amigo' | 'rival';
+
+type Kin = 'padre' | 'hijo' | 'hermano';
 
 interface Relation {
   score: number;
@@ -142,6 +163,9 @@ export interface PersonCard {
   name: string;
   mood: string;
   since: string;
+  /** Pareja, padres, hijos y hermanos, cada uno en su renglón. */
+  family: string[];
+  /** Amigos y con quién no se lleva. */
   lines: string[];
   memories: string[];
 }
@@ -202,9 +226,19 @@ export class Society {
 
   // --- Altas y bajas -----------------------------------------------------
 
-  /** Llega alguien. Se conoce con todos los que ya están, sin historia previa. */
-  arrive(id: number, day: number, how: 'fundador' | 'llego' | 'comprado' | 'rescate'): void {
+  /**
+   * Llega alguien. Se conoce con todos los que ya están, sin historia previa,
+   * salvo que sea hijo de una pareja de la aldea (`couple`, de `grownChildren`).
+   * Devuelve lo que se anotó en el registro.
+   */
+  arrive(
+    id: number,
+    day: number,
+    how: 'fundador' | 'llego' | 'comprado' | 'rescate' | 'hijo',
+    couple: readonly number[] = [],
+  ): string {
     this.today = day;
+    const parents = couple.length === 2 ? couple.map((parent) => this.people.get(parent)!) : null;
     const person: Person = {
       id,
       ...this.freshName(),
@@ -217,9 +251,13 @@ export class Society {
       partner: null,
       partnerSince: null,
       expecting: false,
+      expectingSince: null,
+      lastChild: null,
+      parents: parents ? parents.map((parent) => parent.id) : [],
+      grief: null,
     };
     this.people.set(id, person);
-    this.remember(person, how === 'fundador' ? 'fundo' : 'llego', []);
+    this.remember(person, parents ? 'crecio' : how === 'fundador' ? 'fundo' : 'llego', []);
 
     for (const other of this.living()) {
       if (other.id === id) continue;
@@ -229,16 +267,53 @@ export class Society {
         type: 'conocido',
         closeSince: null,
       });
-      if (how !== 'fundador') this.remember(other, 'vio-llegar', [id]);
+      if (this.kinOf(person, other)) {
+        const relation = this.relationOf(id, other.id)!;
+        relation.score = SOCIAL.kinScore;
+        relation.affinity = Math.abs(relation.affinity);
+        relation.type = 'amigo';
+      } else if (how !== 'fundador') this.remember(other, 'vio-llegar', [id]);
     }
 
-    if (how === 'fundador') this.write(`${person.name} empieza la aldea`);
-    else if (how === 'llego') this.write(`${person.name} llega a vivir a la aldea: la despensa estaba llena`);
-    else if (how === 'rescate') this.write(`${person.name} se muda a la aldea vacía`);
-    else this.write(`${person.name} llega a la aldea`);
+    let news = `${person.name} llega a la aldea`;
+    if (parents) {
+      const [a, b] = parents;
+      for (const parent of parents) {
+        parent.expecting = false;
+        parent.expectingSince = null;
+        parent.lastChild = day;
+        // La espera terminó: queda el hijo, no el anuncio.
+        parent.memories = parent.memories.filter((m) => m.kind !== 'hijo');
+        this.remember(parent, 'crio', [id]);
+      }
+      this.queueBubble(a.id, 'corazon');
+      news = `${person.name}, ${this.o(person, 'hij')} de ${a.name} y ${b.name}, ya es grande y se suma a la aldea`;
+    } else if (how === 'fundador') news = `${person.name} empieza la aldea`;
+    else if (how === 'llego') news = `${person.name} llega a vivir a la aldea: la despensa estaba llena`;
+    else if (how === 'rescate') news = `${person.name} se muda a la aldea vacía`;
+    this.write(news);
+    return news;
   }
 
-  /** Alguien murió. Pesa según quién era para cada uno. */
+  /**
+   * Las parejas cuyo hijo ya tuvo tiempo de crecer. Es lo único de acá que
+   * cambia la partida: `GameScene` suma un aldeano por cada una.
+   */
+  grownChildren(day: number): Array<[number, number]> {
+    const couples: Array<[number, number]> = [];
+    for (const { id, partner, expecting, expectingSince } of this.living()) {
+      if (!expecting || partner === null || id > partner) continue;
+      if (expectingSince !== null && day - expectingSince < SOCIAL.childGrowDays) continue;
+      couples.push([id, partner]);
+    }
+    return couples;
+  }
+
+  /**
+   * Alguien murió. Pesa según quién era para cada uno: a los amigos les puede
+   * pegar o no, y a la familia casi siempre. Al que no, le queda el recuerdo
+   * pero lo lleva como la muerte de cualquiera.
+   */
   die(id: number, day: number, cause: 'hambre'): void {
     this.today = day;
     const person = this.people.get(id);
@@ -246,21 +321,46 @@ export class Society {
     person.alive = false;
     person.died = day;
 
+    if (cause === 'hambre') this.write(`${person.name} murió de hambre`);
+
+    const sad: string[] = [];
     for (const other of this.living()) {
+      let kind: MemoryKind = 'muerte';
       if (other.partner === id) {
         other.partner = null;
         other.partnerSince = null;
         other.expecting = false;
-        this.remember(other, 'muerte-pareja', [id]);
+        other.expectingSince = null;
+        kind = 'muerte-pareja';
+      } else if (this.kinOf(other, person)) kind = 'muerte-familiar';
+      else if (this.relationOf(id, other.id)?.type === 'amigo') kind = 'muerte-amigo';
+
+      this.remember(other, kind, [id]);
+      if (kind === 'muerte') continue;
+      if (this.grieve(other, id, kind === 'muerte-amigo' ? SOCIAL.grief.friend : SOCIAL.grief.family)) {
+        sad.push(other.name);
         this.queueBubble(other.id, 'nube');
-      } else if (this.relationOf(id, other.id)?.type === 'amigo') {
-        this.remember(other, 'muerte-amigo', [id]);
-        this.queueBubble(other.id, 'nube');
-      } else {
-        this.remember(other, 'muerte', [id]);
-      }
+      } else other.memories[other.memories.length - 1].mood = MEMORY.muerte.mood;
     }
-    if (cause === 'hambre') this.write(`${person.name} murió de hambre`);
+    if (sad.length > 0) this.write(`${shortList(sad)}: ${sad.length === 1 ? 'triste' : 'tristes'} por la muerte de ${person.name}`);
+  }
+
+  /** Tira si la muerte de `who` lo pone triste. Una tristeza nueva no acorta la que ya tenía. */
+  private grieve(person: Person, who: number, { chance, days }: { chance: number; days: number }): boolean {
+    if (!this.rng.chance(chance)) return false;
+    const until = this.today + days;
+    if (!person.grief || person.grief.until <= until) person.grief = { who, until };
+    return true;
+  }
+
+  /**
+   * ¿Está triste por una muerte? Hoy se ve en la ficha y nada más: la
+   * simulación no lo lee. Cuando pase a afectar el juego (fase 4 del plan), la
+   * pregunta se hace por acá.
+   */
+  isSad(id: number): boolean {
+    const grief = this.people.get(id)?.grief;
+    return !!grief && this.today <= grief.until;
   }
 
   // --- Eventos -----------------------------------------------------------
@@ -468,17 +568,30 @@ export class Society {
     if (!person) return null;
 
     const others = this.living().filter((other) => other.id !== id);
-    const byType = (type: RelationType) =>
-      others.filter((other) => this.relationOf(id, other.id)?.type === type).map((o) => o.name);
+    const family: string[] = [];
     const lines: string[] = [];
     if (person.partner !== null) {
-      lines.push(`pareja: ${this.nameOf(person.partner)}${person.expecting ? ' · esperan un hijo' : ''}`);
+      family.push(`pareja: ${this.nameOf(person.partner)}${person.expecting ? ' · esperan un hijo' : ''}`);
     }
-    const friends = byType('amigo').filter((name) => name !== this.nameOf(person.partner ?? -1));
+    // Los muertos de la familia también van: siguen siendo su madre o su hijo.
+    const everyone = [...this.people.values()];
+    const kin = (label: string, wanted: Kin) => {
+      const names = everyone
+        .filter((other) => this.kinOf(person, other) === wanted)
+        .map((other) => (other.alive ? other.name : `${other.name} (murió)`));
+      if (names.length > 0) family.push(`${label}: ${shortList(names)}`);
+    };
+    kin('padres', 'padre');
+    kin('hijos', 'hijo');
+    kin('hermanos', 'hermano');
+    const friends = others
+      .filter((other) => this.relationOf(id, other.id)?.type === 'amigo')
+      .filter((other) => other.id !== person.partner && !this.kinOf(person, other))
+      .map((other) => other.name);
     if (friends.length > 0) lines.push(`amigos: ${shortList(friends)}`);
-    const rivals = byType('rival');
+    const rivals = others.filter((other) => this.relationOf(id, other.id)?.type === 'rival').map((other) => other.name);
     if (rivals.length > 0) lines.push(`no se lleva con: ${shortList(rivals)}`);
-    if (lines.length === 0) lines.push('todavía no tiene a nadie cercano');
+    if (lines.length === 0) lines.push(family.length > 0 ? 'todavía no tiene amigos' : 'todavía no tiene a nadie cercano');
 
     // Los tres que más pesan, pero contados en orden, del más nuevo al más viejo.
     const memories = [...person.memories]
@@ -491,6 +604,7 @@ export class Society {
       name: person.name,
       mood: this.moodLabel(person),
       since: person.founder ? 'en la aldea desde el principio' : `en la aldea desde el día ${person.arrived}`,
+      family,
       lines,
       memories,
     };
@@ -520,7 +634,14 @@ export class Society {
   restore(save: SocietySave): void {
     this.rng.state = save.rng;
     this.people.clear();
-    for (const person of save.people) this.people.set(person.id, person);
+    for (const person of save.people) {
+      // Faltan en las partidas de antes de que nacieran hijos.
+      person.expectingSince ??= null;
+      person.lastChild ??= null;
+      person.parents ??= [];
+      person.grief ??= null;
+      this.people.set(person.id, person);
+    }
     this.relations.clear();
     for (const [key, score, affinity, type, closeSince] of save.relations) {
       this.relations.set(key, { score, affinity, type, closeSince });
@@ -537,6 +658,24 @@ export class Society {
 
   private living(): Person[] {
     return [...this.people.values()].filter((person) => person.alive);
+  }
+
+  /** Qué es `other` para `person`: su padre o madre, su hijo o su hermano. */
+  private kinOf(person: Person, other: Person): Kin | null {
+    if (person.id === other.id) return null;
+    if (person.parents.includes(other.id)) return 'padre';
+    if (other.parents.includes(person.id)) return 'hijo';
+    return person.parents.some((id) => other.parents.includes(id)) ? 'hermano' : null;
+  }
+
+  /** ¿Comparten sangre, por lejos que sea? Esos no se juntan. */
+  private sameBlood(a: Person, b: Person): boolean {
+    const line = (person: Person): number[] => [
+      person.id,
+      ...person.parents.flatMap((id) => line(this.people.get(id)!)),
+    ];
+    const ancestors = new Set(line(a));
+    return line(b).some((id) => ancestors.has(id));
   }
 
   private relationOf(a: number, b: number): Relation | undefined {
@@ -763,6 +902,7 @@ export class Society {
       if (relation.closeSince === null || this.today - relation.closeSince < SOCIAL.coupleDays) continue;
       const [a, b] = key.split('-').map(Number).map((id) => this.people.get(id)!);
       if (!a?.alive || !b?.alive || a.partner !== null || b.partner !== null) continue;
+      if (this.sameBlood(a, b)) continue;
       if (!this.rng.chance(SOCIAL.coupleChance)) continue;
 
       a.partner = b.id;
@@ -776,19 +916,21 @@ export class Society {
   }
 
   /**
-   * Una pareja de unos días, con la despensa llena, puede esperar un hijo. En
-   * el experimento se anuncia pero no nace: un aldeano de más sí cambiaría el
-   * juego.
+   * Una pareja de unos días, con la despensa llena, puede esperar un hijo.
+   * Cuando ya creció se suma a la aldea (ver `grownChildren`).
    */
   private expectChildren(): void {
     for (const person of this.living()) {
       if (person.partner === null || person.expecting || person.id > person.partner) continue;
-      if (person.partnerSince === null || this.today - person.partnerSince < SOCIAL.childAfterDays) continue;
+      if (person.partnerSince === null) continue;
+      if (this.today - Math.max(person.partnerSince, person.lastChild ?? 0) < SOCIAL.childAfterDays) continue;
+      if ([...this.people.values()].filter((p) => p.parents.includes(person.id)).length >= SOCIAL.childrenMax) continue;
       if (!this.rng.chance(SOCIAL.childChance)) continue;
       const partner = this.people.get(person.partner);
       if (!partner?.alive) continue;
 
       person.expecting = partner.expecting = true;
+      person.expectingSince = partner.expectingSince = this.today;
       this.remember(person, 'hijo', [partner.id]);
       this.remember(partner, 'hijo', [person.id]);
       this.write(`${person.name} y ${partner.name} esperan un hijo`);
@@ -833,15 +975,13 @@ export class Society {
   }
 
   private moodLabel(person: Person): string {
-    const grieving = person.memories.some(
-      (m) => (m.kind === 'muerte-pareja' || m.kind === 'muerte-amigo') && this.today - m.day <= 3,
-    );
-    if (grieving) return 'de duelo';
+    if (person.grief && this.isSad(person.id)) return `triste por la muerte de ${this.nameOf(person.grief.who)}`;
     if (person.mood >= 40) return 'alegre';
     if (person.mood >= 10) return 'bien';
     if (person.mood > -10) return 'en calma';
-    if (person.mood > -40) return 'triste';
-    return 'muy triste';
+    // "Triste" se guarda para el que perdió a alguien, que es un estado aparte.
+    const low = this.o(person, 'desanimad');
+    return person.mood > -40 ? low : `muy ${low}`;
   }
 
   /** El recuerdo en palabras, con los nombres de hoy. */
@@ -867,6 +1007,12 @@ export class Society {
         return 'se curó de sus heridas';
       case 'muerte-pareja':
         return `perdió a ${w}, su pareja`;
+      case 'muerte-familiar': {
+        const kin = other && this.kinOf(person, other);
+        if (!other || !kin) return `perdió a ${w}`;
+        const word = kin === 'padre' ? (other.g === 'f' ? 'madre' : 'padre') : this.o(other, kin === 'hijo' ? 'hij' : 'herman');
+        return `perdió a ${w}, su ${word}`;
+      }
       case 'muerte-amigo':
         return `perdió a ${other ? this.o(other, 'su amig') : 'su amigo'} ${w}`;
       case 'muerte':
@@ -889,6 +1035,10 @@ export class Society {
         return `se juntó con ${w}`;
       case 'hijo':
         return `espera un hijo con ${w}`;
+      case 'crecio':
+        return 'creció en la aldea';
+      case 'crio':
+        return `vio crecer a ${other ? this.o(other, 'su hij') : 'su hijo'} ${w}`;
       case 'saber':
         return `le encontró la vuelta a ${m.note}`;
     }

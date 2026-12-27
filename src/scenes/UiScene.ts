@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ARRIVAL, DAY_CYCLE, HUD, JOB_PRIORITY, STARTING_MONEY, STARTING_VILLAGERS, TURRET, VILLAGER } from '../config';
+import { ARRIVAL, DAY_CYCLE, FOOD, HUD, JOB_PRIORITY, ROAD, STARTING_MONEY, STARTING_VILLAGERS, TURRET, VILLAGER } from '../config';
 import type { FoodReport, FoodStatus, Phase } from '../sim/colony';
 import { JOB_KINDS, PRIORITY_LEVELS, type JobKind } from '../sim/jobs';
 import type { LogEntry, PersonCard } from '../sim/social';
@@ -50,16 +50,17 @@ const LEVEL_TIP: Record<number, string> = {
 };
 
 const MODE_HINT: Record<Mode, string> = {
+  ninguno: 'elegí una orden en la barra · arrastrá para mover el mapa · rueda: zoom',
   borrar: 'BORRAR · click sobre un campo o un camino · ESC para salir',
-  camino: 'CAMINO · arrastrá para trazarlo, dobla una vez · ESC para salir',
+  camino: 'CAMINO · arrastrá para trazarlo · gasta comida · ESC para salir',
   torreta: 'TORRETA · click para ubicarla · necesita un guardia que la opere · ESC para salir',
-  cultivo: 'arrastrá con el botón izquierdo para marcar un campo · botón derecho: mover · rueda: zoom',
+  cultivo: 'CAMPO · arrastrá para marcarlo · botón derecho: mover el mapa · ESC para salir',
 };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** Qué hace el botón izquierdo del mouse sobre el mapa. */
-export type Mode = 'cultivo' | 'camino' | 'borrar' | 'torreta';
+/** Qué hace el botón izquierdo del mouse sobre el mapa. Con `ninguno`, moverlo. */
+export type Mode = 'ninguno' | 'cultivo' | 'camino' | 'borrar' | 'torreta';
 
 type StatKey = 'money' | 'population' | 'food';
 
@@ -99,7 +100,7 @@ export class UiScene extends Phaser.Scene {
   private night: Slot[] = [];
   private side: Slot[] = [];
   private help!: HelpTip;
-  private mode: Mode = 'cultivo';
+  private mode: Mode = 'ninguno';
 
   private stats = {} as Record<StatKey, StatCell>;
   private foodIcon!: Phaser.GameObjects.Image;
@@ -213,7 +214,7 @@ export class UiScene extends Phaser.Scene {
     this.setPhase('dia', 0, 0);
     this.setCanBuy(false);
     this.setGuards(0, 0);
-    this.setMode('cultivo');
+    this.setMode('ninguno');
     this.showHint(HUD.firstHintMs);
     this.setCabin(1);
     this.setPriorities({ ...JOB_PRIORITY }, { clear: 0, till: 0, plant: 0, harvest: 0 });
@@ -351,13 +352,13 @@ export class UiScene extends Phaser.Scene {
     this.fieldButton = order(BIG.cultivo, 'modo-cultivo', () => ({
       title: 'Campo',
       text:
-        'Arrastrá un rectángulo en el mapa.' +
+        `Arrastrá un rectángulo en el mapa. Sembrar gasta ${FOOD.seedPerTile} de comida por tile.` +
         (this.areaCount > 0 ? ` Tenés ${plural(this.areaCount, 'campo', 'campos')}, ${this.areaTiles} tiles.` : ''),
       keys: ['A'],
     }));
     this.roadButton = order(BIG.camino, 'modo-camino', () => ({
       title: 'Camino',
-      text: 'Arrastrá para trazarlo. Por ahí van más rápido.',
+      text: `Arrastrá para trazarlo. Por ahí van más rápido. Gasta ${ROAD.foodPerTile} de comida por tile.`,
       keys: ['R'],
     }));
     this.turretButton = order(
@@ -692,7 +693,9 @@ export class UiScene extends Phaser.Scene {
   }
 
   showPerson(card: PersonCard): void {
-    const lines = [`${card.mood} · ${card.since}`, ...card.lines];
+    const lines = [`${card.mood} · ${card.since}`];
+    if (card.family.length > 0) lines.push('', ...card.family);
+    lines.push('', ...card.lines);
     if (card.memories.length > 0) lines.push('', 'Recuerda:', ...card.memories);
     this.cardName.setText(card.name);
     this.cardBody.setText(lines.join('\n'));
@@ -714,7 +717,9 @@ export class UiScene extends Phaser.Scene {
   /** Abajo a la izquierda, por encima de los avisos y de la barra. */
   private placeCard(): void {
     const bottom = this.flashY - 18;
-    this.card.setPosition(10, Math.round(bottom - this.cardPanel.panelHeight));
+    // Con familia grande es alta: antes que cortarse arriba, con la cruz, se achica entera.
+    const scale = Math.min(1, (bottom - 10) / this.cardPanel.panelHeight);
+    this.card.setScale(scale).setPosition(10, Math.round(bottom - this.cardPanel.panelHeight * scale));
   }
 
   /**
@@ -949,14 +954,14 @@ export class UiScene extends Phaser.Scene {
     if (this.resting > 0) parts.push(plural(this.resting, 'descansa', 'descansan'));
     return {
       title: plural(this.population, 'aldeano', 'aldeanos'),
-      text: parts.length > 0 ? `${parts.join(' y ')}.` : 'Con el campo elegido, click en uno para conocerlo.',
+      text: parts.length > 0 ? `${parts.join(' y ')}.` : 'Click en uno para conocerlo.',
     };
   }
 
   private foodTip(): Tip {
     const { status, days, production, consumption } = this.foodReport;
     const lasts = Number.isFinite(days) ? Math.floor(days) : 0;
-    const numbers = `Alcanza para ${plural(lasts, 'día', 'días')}. Se cosechan ${production} y se comen ${consumption} por día.`;
+    const numbers = `Alcanza para ${plural(lasts, 'día', 'días')}. Entran ${Math.round(production)} y se comen ${Math.round(consumption)} por día.`;
     const texts: Record<FoodStatus, string> = {
       hambre: 'Se está muriendo gente de hambre. Hay que cosechar ya.',
       poco: numbers,
@@ -1161,10 +1166,15 @@ export class UiScene extends Phaser.Scene {
     this.showHint(HUD.hintMs);
   }
 
+  /** Mientras se dibuja, la ayuda del modo dice qué va a salir. Con null vuelve a la de siempre. */
+  setDrawing(text: string | null): void {
+    this.showHint(HUD.hintMs, text ?? undefined);
+  }
+
   /** La ayuda del modo se ve al cambiarlo y se va sola: fija era un renglón más de texto. */
-  private showHint(ms: number): void {
+  private showHint(ms: number, text = MODE_HINT[this.mode]): void {
     this.hintOn = true;
-    this.hintText.setText(MODE_HINT[this.mode]).setColor(this.mode === 'cultivo' ? COLOR.muted : COLOR.gold);
+    this.hintText.setText(text).setColor(this.mode === 'ninguno' ? COLOR.muted : COLOR.gold);
     this.placeMessages();
     this.hintEvent?.remove();
     this.hintEvent = this.time.delayedCall(ms, () => {

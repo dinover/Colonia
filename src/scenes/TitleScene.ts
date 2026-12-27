@@ -10,7 +10,7 @@ import { COLOR, fitText, FONT, Panel, textStyle, UiButton } from '../ui/kit';
  *
  * Elige semilla y dificultad y arranca la partida, o sigue la guardada si hay
  * una. Con `?seed=` en la URL se saltea (ver `BootScene`): es lo que usan
- * "jugar otra vez" y las pruebas.
+ * "repetir semilla" y las pruebas.
  */
 
 const DIFFICULTIES: Array<{ key: Difficulty; label: string }> = [

@@ -72,7 +72,7 @@ export class Colony {
   private phaseElapsed = 0;
   /** Segundos acumulados sin comida, para espaciar las muertes por hambre. */
   private starveElapsed = 0;
-  /** Comida cosechada desde el último amanecer. */
+  /** Comida cosechada desde el último amanecer, menos la semilla que se usó. */
   private harvestedToday = 0;
   /** Comida cosechada el día anterior completo. */
   private harvestedYesterday = 0;
@@ -145,6 +145,24 @@ export class Colony {
   }
 
   /**
+   * Sale la semilla de un tile sembrado, y se descuenta de lo que se produce.
+   *
+   * Con lo último de la despensa se siembra igual y gratis: si cobrara hasta
+   * dejarla en cero, sembrar mataría gente de hambre, y si sin comida no se
+   * pudiera sembrar, una aldea que tocó fondo no se levantaría nunca más.
+   */
+  paySeed(): void {
+    if (!this.canSpendFood(FOOD.seedPerTile)) return;
+    this.food -= FOOD.seedPerTile;
+    this.harvestedToday -= FOOD.seedPerTile;
+  }
+
+  /** ¿Se puede gastar esa comida sin vaciar la despensa? En cero se muere gente. */
+  canSpendFood(amount: number): boolean {
+    return amount <= 0 || this.food > amount;
+  }
+
+  /**
    * Estado de la despensa.
    *
    * La producción es la del último día entero, o la de hoy si ya la superó:
@@ -152,7 +170,8 @@ export class Colony {
    * produce nada hasta el amanecer.
    */
   foodReport(population: number): FoodReport {
-    const production = Math.max(this.harvestedYesterday, this.harvestedToday);
+    // El día que se siembra un campo nuevo sale más semilla de la que entra.
+    const production = Math.max(0, this.harvestedYesterday, this.harvestedToday);
     const consumption = this.appetiteOf(population);
     const days = consumption > 0 ? (this.food + production) / consumption : Infinity;
 

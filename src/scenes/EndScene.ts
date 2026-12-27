@@ -83,11 +83,11 @@ export class EndScene extends Phaser.Scene {
       );
     });
 
-    const again = this.button(-120, 160, 'jugar otra vez', () => this.again(data));
+    const again = this.button(-120, 160, 'repetir semilla', () => this.again(data));
     // El de seguir va marcado: es lo que casi siempre se quiere.
     again.setSelected(true);
     panel.add(again);
-    panel.add(this.button(120, 160, 'nueva partida', () => this.fresh()));
+    panel.add(this.button(120, 160, 'volver al menú', () => this.fresh()));
 
     this.tweens.add({ targets: panel, alpha: 1, duration: 700, delay: 300 });
   }

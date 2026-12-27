@@ -28,6 +28,15 @@ partida**, tenga familia y amigos, y que eso se note en cómo se siente.
 > siguieron, las dos paces, 17 amistades y ánimo 40. Lo que no depende de la
 > comida sigue pasando igual: heridos, culpas, duelos.
 
+> **Hijos y tristeza**, pedidos después de jugarlo. Los hijos ahora aparecen: a
+> los `SOCIAL.childGrowDays` días de anunciados se suman a la aldea, además de la
+> gente que llega sola. Es la **única excepción a la regla 4**, decidida por el
+> usuario: con la vida apagada la partida ya no da igual. La tristeza es un estado aparte del ánimo
+> (`Person.grief`): a la muerte de alguien le pega a cada amigo con una chance y
+> a cada familiar con otra más alta (`SOCIAL.grief`), y dura unos días. Todavía no
+> cambia nada: para la fase 4 está `Society.isSad(id)`, que es donde la
+> simulación tiene que preguntar.
+
 Es un **experimento**: en esta etapa no cambia nada del juego. Nadie trabaja
 más lento ni deja la guardia por estar triste. Primero hay que ver si las
 historias que salen son interesantes. Recién si lo son se decide qué parte
@@ -143,7 +152,7 @@ Así se puede borrar entero sin tocar nada si el experimento no sirve.
 
 Solo si las fases 1 a 3 dejan historias que se disfrutan. Candidatos, de menos
 a más invasivo: el ánimo cambia un poco la velocidad de trabajo; un aldeano
-muy triste se niega a hacer guardia; los hijos aparecen de verdad y crecen;
+muy triste (`Society.isSad`) se niega a hacer guardia; los hijos se ven crecer;
 una pareja no quiere que el otro haga guardia. Cada uno con su número en
 `config.ts`, marcado `TUNE`, y medido con el bot antes de dejarlo.
 

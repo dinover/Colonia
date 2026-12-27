@@ -99,6 +99,8 @@ export interface VillagerContext {
   onMoney: (amount: number) => void;
   /** Comida cosechada; la posición es para que la cosecha suene donde pasó. */
   onFood: (amount: number, x: number, y: number) => void;
+  /** Se sembró un tile: la semilla sale de la despensa. */
+  onSown: () => void;
   /** Un prop dejó de existir y hay que borrarlo del render. */
   onPropCleared: (tile: number) => void;
   /** Para la vida social. No cambia nada de la simulación. */
@@ -861,6 +863,7 @@ class Villager implements Target {
         break;
       case 'plant':
         context.crops.plant(job.tile);
+        context.onSown();
         break;
       case 'harvest':
         context.crops.harvest(job.tile);

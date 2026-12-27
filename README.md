@@ -23,13 +23,15 @@ dificultad y la semilla, o se sigue la partida guardada con *Continuar*. Con
 
 ## Controles
 
-- **Botón izquierdo**: con *Cultivo* (`A`), arrastrar de una esquina a la otra
+- **Botón izquierdo**: sin ninguna herramienta elegida, que es como se arranca,
+  mueve el mapa; con *Cultivo* (`A`), arrastrar de una esquina a la otra
   para marcar un campo; con *Camino* (`R`), arrastrar de un punto a otro para
   trazar un camino, que dobla una sola vez hacia donde arrancó el arrastre. La
-  vista previa se pinta verde si sirve y roja si no
+  vista previa se pinta verde si sirve y roja si no, y arriba de la barra dice
+  cuánta comida va a gastar
 - **Botón derecho**: arrastrar para mover el mapa
 - **Rueda**: zoom
-- `ESC`: cancelar lo que se está dibujando o volver al modo normal; si no hay
+- `ESC`: cancelar lo que se está dibujando o soltar la herramienta; si no hay
   nada que cancelar, abre la pausa
 - Todo se maneja desde la barra de abajo. Cada pieza es un dibujo con su número,
   y al dejar el mouse encima un segundo aparece un cartel que dice qué es, qué
@@ -39,7 +41,7 @@ dificultad y la semilla, o se sigue la partida guardada con *Continuar*. Con
     marca sobre los aldeanos avisa si hay heridos o gente descansando.
   - **Lo que hago**: cultivo (`A`), camino (`R`), torreta (`T`) y borrar
     (`B`). Son modos: dicen qué hace el botón izquierdo, y volver a apretar uno
-    vuelve a cultivo. Al lado, prioridades (`P`, con cuántos trabajos esperan)
+    lo suelta. Al lado, prioridades (`P`, con cuántos trabajos esperan)
     y el libro de la aldea, con dos pestañas: saberes (`S`) y registro (`L`).
     Lleva un lacre si hay algo nuevo y una barrita con lo que está por aprenderse.
   - **Lo que se viene**: el cielo, donde el sol y la luna cruzan mientras pasa el
@@ -49,14 +51,15 @@ dificultad y la semilla, o se sigue la partida guardada con *Continuar*. Con
 - En la punta de la barra: pausa (*Guardar*, *Guardar y salir* y *Salir sin
   guardar*, y la semilla de la partida) y sonido (`M`, queda guardado)
 - En ventanas angostas las órdenes pasan a una segunda barra, arriba de la otra
-- Click sobre un aldeano (con *Cultivo*): su ficha, con nombre, ánimo, amigos
-  y lo que más recuerda. Se cierra con la cruz o con `ESC`
+- Click sobre un aldeano: su ficha, con nombre, ánimo, familia (pareja, padres,
+  hijos y hermanos), amigos y lo que más recuerda. Se cierra con la cruz o con `ESC`
 
 ## Cómo se juega
 
 Se marca un campo y los aldeanos se ocupan solos: limpian los props que haya
 adentro (eso da dinero), aran, siembran y cosechan. Cada cosecha se reparte
-entre comida para la aldea y plata de la venta.
+entre comida para la aldea y plata de la venta. Sembrar gasta 1 de comida por
+tile, que es la semilla; con lo último de la despensa se siembra igual.
 
 En el panel de *Prioridades* cada uno de esos cuatro trabajos lleva un 1, un
 2 o un 3. Los aldeanos toman primero lo que tenga 1, después lo de 2, y lo de
@@ -65,7 +68,8 @@ planificar: marcar campos nuevos con limpiar y arar en 3 y que no los toquen
 hasta que esté cosechado y sembrado lo demás. Cada fila dice cuántos de ese
 trabajo esperan.
 
-Los caminos van aparte y son gratis: se trazan por donde uno quiera, se
+Los caminos van aparte y gastan 1 de comida por tile nuevo (si no alcanza, no
+se puede; pasar por camino ya hecho no cuesta): se trazan por donde uno quiera, se
 empalman y se cruzan, y los aldeanos andan más rápido encima. Un camino no
 puede pisar un campo ni un campo un camino; así cada aldea sale con la forma
 que se le dé, en vez de una grilla de cuadrados rodeados de tierra.
@@ -86,7 +90,8 @@ más lo que se cosechó en el último día contra lo que come la aldea:
 - **verde**: alcanza
 - **oro con ✦** (*llena*): alcanza para 5 días o más y se cosecha al menos lo
   que se come. Con la despensa llena, al amanecer **llega alguien a vivir a la
-  aldea** sin pagar oro; la despensa paga 40 de comida por recibirlo
+  aldea** sin pagar oro; la despensa paga 40 de comida por recibirlo. También es
+  cuando las parejas se animan a tener hijos, que a los días se suman aparte
 
 Pasando el mouse por la comida se ve la cuenta.
 
@@ -201,7 +206,7 @@ Andando:
 - Logo pixelart en el título (tanda 6: empalizada de madera, trigo y antorcha)
   y el mismo emblema como ícono de la pestaña
 - Pantalla de título (dificultad y semilla), victoria al pasar la última oleada,
-  derrota si cae la cabaña, y cartel final con resumen y "jugar otra vez"
+  derrota si cae la cabaña, y cartel final con resumen, "repetir semilla" y "volver al menú"
 - Noche oscura de verdad, con luz solo alrededor de antorchas, torretas y la
   cabaña; atardecer y amanecer graduales, cielo rojizo las noches de oleada
 - Anuncio de cada oleada con cartel y la cámara mirando de dónde vienen;
@@ -226,11 +231,13 @@ Andando:
 - HUD en una sola barra abajo, con dibujos en vez de rótulos y carteles de ayuda
   al pasar el mouse (tanda 8), y las prioridades y el registro como cajones que
   suben de ella. Deja el mapa libre arriba, por donde llegan los enemigos
-- Vida propia de los aldeanos, como experimento que **no toca el juego**: cada
+- Vida propia de los aldeanos, que casi no toca el juego (solo suma a los hijos): cada
   uno tiene nombre y recuerda lo que vivió desde que se fundó la aldea; se
   hacen amigos, rivales y pareja según lo que comparten (la ronda, el campo, la
-  pelea, quién sacó a quién de una pelea); se ponen tristes cuando muere alguien
-  cercano y se animan si la aldea crece. La despensa marca el clima: con poca
+  pelea, quién sacó a quién de una pelea); las parejas tienen hijos,
+  que a los días se suman a la aldea; cuando
+  muere alguien, sus amigos pueden ponerse tristes unos días y su familia casi
+  siempre; y se animan si la aldea crece. La despensa marca el clima: con poca
   comida aparecen los roces, las peleas por las raciones y las rivalidades; con
   la despensa llena se llevan mejor, hacen las paces y andan contentos, aunque
   igual les pasen cosas. Se ve en el registro, en la ficha de
@@ -276,8 +283,10 @@ Pendiente (en orden sugerido):
 - Con 70 aldeanos la vida social guarda unas 2400 relaciones y la partida
   pesa unos 160 KB. Entra en `localStorage` de sobra, pero si las aldeas
   crecen mucho más conviene guardar solo los pares que no son "conocido".
-- Los hijos que espera una pareja se anuncian pero no nacen: que aparezcan es
-  parte de la fase 4, porque sería un aldeano gratis.
+- Los hijos aparecen ya grandes: no hay dibujo de chicos.
+- La tristeza por una muerte se ve pero no cambia nada del juego: es parte de la
+  fase 4. Y hoy solo se muere de hambre, así que en una aldea que come casi no
+  se ve.
 - El río todavía no se cruza, ni a pie ni con camino, así que un campo al otro
   lado queda inalcanzable y los aldeanos lo ignoran. Se destraba con los puentes.
 

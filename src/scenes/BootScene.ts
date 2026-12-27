@@ -116,7 +116,7 @@ export class BootScene extends Phaser.Scene {
 
   /**
    * Con `?seed=` en la URL se va directo a jugar ese mapa, sin pasar por el
-   * título: es lo que usa "jugar otra vez" y lo que conviene para probar.
+   * título: es lo que usa "repetir semilla" y lo que conviene para probar.
    */
   create(): void {
     const params = new URLSearchParams(location.search);

@@ -20,6 +20,8 @@ import {
   type Branch,
   type Difficulty,
   type SkillId,
+  FOOD,
+  ROAD,
 } from '../config';
 import { Tileset, TILESET_KEY } from '../render/tileset';
 import { Effects } from '../render/fx';
@@ -161,7 +163,7 @@ export class GameScene extends Phaser.Scene {
    */
   private readonly guardAnchors = new Map<number, number>();
   /** Qué hace el botón izquierdo. */
-  private mode: Mode = 'cultivo';
+  private mode: Mode = 'ninguno';
   private turrets!: TurretManager;
   private turretContext!: TurretContext;
   /** Distancias hasta la cabaña para los enemigos, que vadean el río. */
@@ -244,7 +246,7 @@ export class GameScene extends Phaser.Scene {
     ui.on('comprar-aldeano', () => this.buyVillager());
     ui.on('mas-guardias', () => this.adjustGuards(1));
     ui.on('menos-guardias', () => this.adjustGuards(-1));
-    ui.on('modo-cultivo', () => this.setMode('cultivo'));
+    ui.on('modo-cultivo', () => this.toggleMode('cultivo'));
     ui.on('modo-camino', () => this.toggleMode('camino'));
     ui.on('borrar', () => this.toggleMode('borrar'));
     ui.on('poner-torreta', () => this.toggleMode('torreta'));
@@ -537,6 +539,7 @@ export class GameScene extends Phaser.Scene {
         this.colony.addFood(amount);
         this.stats.foodHarvested += amount;
       },
+      onSown: () => this.colony.paySeed(),
       onPropCleared: (tile) => {
         this.propLayer.putTileAt(-1, tileX(tile), tileY(tile), false);
       },
@@ -700,7 +703,11 @@ export class GameScene extends Phaser.Scene {
     this.enemies.clear();
     this.turrets.repair();
     const healed = this.villagers.startDay();
-    const arrived = !this.defeated && this.welcomeNewcomer();
+    const newcomer = this.defeated ? null : this.welcomeNewcomer();
+    const births = this.defeated ? [] : this.welcomeChildren(day);
+    // Comparten renglón: un nacimiento dice más que un recién llegado, y los dos quedan en el registro.
+    const arrived =
+      births.length > 1 ? `${births.length} hijos de la aldea ya son grandes y se suman a trabajar` : (births[0] ?? newcomer);
     const night = day - 1;
     const final = this.waves.isFinalNight(night);
     // Hubo invasión si anoche salió alguien: el calendario solo dice que era
@@ -729,14 +736,14 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     if (invaded) {
-      if (arrived) this.ui()?.flash('la despensa estaba llena · llegó alguien a vivir a la aldea');
+      if (arrived) this.ui()?.flash(arrived);
       this.ui()?.announce('AMANECE', 'la aldea resistió la invasión', '#f4e07a');
       this.audio?.play('amanecer');
       if (discovery) this.tellDiscovery(discovery, arrived ? 5600 : 2800);
       else if (hint) this.tellHint(hint, day, arrived ? 5600 : 2800);
       return;
     }
-    if (arrived) this.ui()?.flash('la despensa estaba llena · llegó alguien a vivir a la aldea');
+    if (arrived) this.ui()?.flash(arrived);
     // Que se descubrió algo dice más que el número del día, que está en la barra.
     if (discovery) this.tellDiscovery(discovery, arrived ? 5600 : 0);
     else if (hint) this.tellHint(hint, day, arrived ? 2800 : 0);
@@ -804,15 +811,25 @@ export class GameScene extends Phaser.Scene {
   /**
    * Con la despensa llena llega alguien a vivir a la aldea, y la despensa paga
    * su llegada. Se mira recién al amanecer, después de que la aldea comió:
-   * así cuenta lo que de verdad sobró.
+   * así cuenta lo que de verdad sobró. Devuelve cómo contarlo, o null si no
+   * llegó nadie.
    */
-  private welcomeNewcomer(): boolean {
-    if (this.colony.foodReport(this.villagers.count).status !== 'lleno') return false;
+  private welcomeNewcomer(): string | null {
+    if (this.colony.foodReport(this.villagers.count).status !== 'lleno') return null;
     this.colony.food = Math.max(0, this.colony.food - ARRIVAL.foodCost);
     const id = this.villagers.spawn(this.homeTile);
-    this.society?.arrive(id, this.colony.day, 'llego');
+    const news = this.society?.arrive(id, this.colony.day, 'llego');
     this.audio?.play('compra');
-    return true;
+    return news ?? 'la despensa estaba llena · llegó alguien a vivir a la aldea';
+  }
+
+  /** Los hijos que ya crecieron se suman a la aldea, además del que pueda llegar solo. */
+  private welcomeChildren(day: number): string[] {
+    const { society } = this;
+    if (!society) return [];
+    const news = society.grownChildren(day).map((couple) => society.arrive(this.villagers.spawn(this.homeTile), day, 'hijo', couple));
+    if (news.length > 0) this.audio?.play('compra');
+    return news;
   }
 
   private onEnemyKilled(x: number, y: number, boss: boolean): void {
@@ -827,7 +844,7 @@ export class GameScene extends Phaser.Scene {
     this.ended = true;
     // Una partida terminada no se continúa.
     clearSave();
-    this.setMode('cultivo');
+    this.setMode('ninguno');
     this.input.enabled = false;
     this.scene.sleep('ui');
 
@@ -1291,8 +1308,11 @@ export class GameScene extends Phaser.Scene {
     // El mismo arrastre sirve para las dos herramientas: el modo decide la
     // forma, quién la valida y qué se construye al soltar.
     this.drawer = new ShapeDrawer(this, {
-      evaluate: (tiles) => (this.mode === 'camino' ? this.roads.evaluate(tiles) : this.areas.evaluate(tiles)),
-      onPreview: (check) => this.paintPreview(check),
+      evaluate: (tiles) => (this.mode === 'camino' ? this.evaluateRoad(tiles) : this.areas.evaluate(tiles)),
+      onPreview: (check) => {
+        this.paintPreview(check);
+        this.ui()?.setDrawing(check && this.describeShape(check));
+      },
       onCommit: (check) => (this.mode === 'camino' ? this.createRoad(check) : this.createArea(check)),
       onReject: (reason) => {
         this.audio?.play('error');
@@ -1320,9 +1340,9 @@ export class GameScene extends Phaser.Scene {
     this.ui()?.setMode(mode);
   }
 
-  /** Los botones de modo alternan: volver a apretarlos vuelve a cultivo. */
+  /** Los botones de modo alternan: volver a apretarlos suelta la herramienta. */
   private toggleMode(mode: Mode): void {
-    this.setMode(this.mode === mode ? 'cultivo' : mode);
+    this.setMode(this.mode === mode ? 'ninguno' : mode);
   }
 
   /** Marca en verde o rojo dónde caería la torreta que se está por poner y hasta dónde llega. */
@@ -1397,13 +1417,37 @@ export class GameScene extends Phaser.Scene {
   /**
    * Pavimenta un trazo de camino.
    *
-   * Los props que pisa se pierden sin dar dinero: el camino los tapa. Es gratis
-   * a propósito, porque solo acelera a los aldeanos y conviene que se use.
+   * Los props que pisa se pierden sin dar dinero: el camino los tapa. Gasta
+   * comida por tile nuevo, así que trazar de más compite con lo que se come.
    */
   private createRoad(check: TileCheck & { ok: true }): void {
+    const cost = this.roadCost(check.tiles);
+    this.colony.food -= cost;
     this.addRoad(check);
     this.decor.refresh();
-    this.ui()?.flash(`camino de ${check.tiles.length} tiles`);
+    this.ui()?.flash(`camino de ${check.tiles.length} tiles · gastó ${cost} de comida`);
+  }
+
+  /** Comida que gasta un trazo: solo los tiles que todavía no son camino. */
+  private roadCost(tiles: readonly number[]): number {
+    return tiles.filter((t) => this.road[t] === 0).length * ROAD.foodPerTile;
+  }
+
+  /** Si el trazo sirve y además lo que cuesta no vacía la despensa. La carga no pasa por acá. */
+  private evaluateRoad(tiles: ReadonlySet<number>): TileCheck {
+    const check = this.roads.evaluate(tiles);
+    if (!check.ok) return check;
+    const cost = this.roadCost(check.tiles);
+    if (this.colony.canSpendFood(cost)) return check;
+    return { ok: false, reason: `ese camino gasta ${cost} de comida y vaciaría la despensa`, tiles: check.tiles };
+  }
+
+  /** Lo que se está dibujando, para verlo antes de soltar: cuánto gasta o por qué no se puede. */
+  private describeShape(check: TileCheck): string {
+    if (!check.ok) return check.reason;
+    return this.mode === 'camino'
+      ? `CAMINO · gasta ${this.roadCost(check.tiles)} de comida`
+      : `CAMPO · ${check.tiles.length} tiles · sembrarlo entero gasta ${check.tiles.length * FOOD.seedPerTile} de comida`;
   }
 
   /** La parte de `createRoad` que no avisa: también la usa la carga de partida. */
@@ -1625,9 +1669,9 @@ export class GameScene extends Phaser.Scene {
   private escape(): void {
     if (this.ended) return;
     if (this.ui()?.hidePerson()) return;
-    if (this.drawer.isDrawing() || this.mode !== 'cultivo') {
+    if (this.drawer.isDrawing() || this.mode !== 'ninguno') {
       this.drawer.cancel();
-      this.setMode('cultivo');
+      this.setMode('ninguno');
       return;
     }
     this.pause();
@@ -1666,9 +1710,10 @@ export class GameScene extends Phaser.Scene {
         else if (this.mode === 'torreta') this.buildTurret(this.tileUnder(pointer));
         else {
           this.clickStart = { x: pointer.x, y: pointer.y };
-          this.drawer.pointerDown(pointer);
+          if (this.mode !== 'ninguno') this.drawer.pointerDown(pointer);
         }
-        return;
+        // Sin herramienta en la mano, el izquierdo también mueve el mapa.
+        if (this.mode !== 'ninguno') return;
       }
       this.panning = true;
       this.dragMoved = 0;

@@ -62,6 +62,8 @@ export const AREA = {
 export const ROAD = {
   /** Tope de tiles por trazo; más largo se arma con varios. */
   maxTiles: 200,
+  /** Lo que gasta de la despensa cada tile nuevo. Pasar por camino ya hecho no cuesta. */
+  foodPerTile: 1,
 };
 
 /**
@@ -122,6 +124,8 @@ export const VILLAGER = {
 export const FOOD = {
   /** Lo que come cada aldeano al terminar el día. */
   perVillagerPerDay: 8,
+  /** Semilla: lo que sale de la despensa al sembrar un tile. */
+  seedPerTile: 1,
 };
 
 /**
@@ -487,6 +491,22 @@ export const SOCIAL = {
   /** Una pareja de estos días, con la despensa llena, puede esperar un hijo. */
   childAfterDays: 4,
   childChance: 0.25,
+  /**
+   * Días que pasan hasta que el hijo ya es grande y se suma a la aldea. Es gente
+   * de más, aparte de la que llega con la despensa llena. TUNE
+   */
+  childGrowDays: 2,
+  childrenMax: 3,
+  /** Con cuánta relación arranca un hijo con sus padres y hermanos. */
+  kinScore: 60,
+  /**
+   * Tristeza por una muerte: con qué chance le pega a cada uno y cuántos días le
+   * dura. Hoy solo se ve; a futuro va a cambiar cómo trabajan (`Society.isSad`).
+   */
+  grief: {
+    friend: { chance: 0.45, days: 3 },
+    family: { chance: 0.9, days: 6 },
+  },
   /**
    * Cuánto mueve la relación cada cosa vivida juntos. Lo bueno se multiplica
    * por la afinidad del par y por `food.bond`: con los mismos días vividos,
