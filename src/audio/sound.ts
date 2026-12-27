@@ -24,6 +24,7 @@ import { AUDIO } from '../config';
 export type Sfx =
   | 'golpe'
   | 'virote'
+  | 'honda'
   | 'muerte'
   | 'muerte-jefe'
   | 'obra'
@@ -59,6 +60,7 @@ interface Listener {
 const MIN_GAP: Partial<Record<Sfx, number>> = {
   golpe: 0.06,
   virote: 0.05,
+  honda: 0.05,
   muerte: 0.08,
   cosecha: 0.15,
   cabana: 0.12,
@@ -586,6 +588,10 @@ const RECIPES: Record<Sfx, (s: SoundBoard, out: AudioNode, t: number) => void> =
   virote: (s, out, t) => {
     s.hiss(out, t, { filter: 'bandpass', freq: 900, to: 420, dur: 0.2, gain: 0.8, q: 1.5, attack: 0.03 });
     s.tone(out, t, { type: 'sine', freq: 560, to: 240, dur: 0.09, gain: 0.32 });
+  },
+  // Más corta y más suave que el virote: es un trapo que se suelta.
+  honda: (s, out, t) => {
+    s.hiss(out, t, { filter: 'bandpass', freq: 1500, to: 700, dur: 0.12, gain: 0.45, q: 1.2, attack: 0.02 });
   },
   muerte: (s, out, t) => {
     s.hiss(out, t, { filter: 'lowpass', freq: 900, to: 140, dur: 0.6, gain: 0.7, attack: 0.02 });

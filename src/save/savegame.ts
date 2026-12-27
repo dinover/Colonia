@@ -15,6 +15,7 @@ import { SAVE, type Difficulty } from '../config';
 import type { ColonySave } from '../sim/colony';
 import type { EnemySave } from '../sim/enemies';
 import type { JobKind } from '../sim/jobs';
+import type { KnowledgeSave } from '../sim/knowledge';
 import type { SocietySave } from '../sim/social';
 import type { VillagerSave } from '../sim/villagers';
 import type { RunStats } from '../scenes/EndScene';
@@ -45,6 +46,10 @@ export interface SaveData {
   nextVillagerId: number;
   /** Vida de los aldeanos, o null si el experimento estaba apagado. */
   social: SocietySave | null;
+  /** Lo que aprendió la aldea. Falta en partidas viejas: arrancan sin nada aprendido. */
+  knowledge?: KnowledgeSave;
+  /** El máximo de gente que tuvo la aldea: de ahí salen los adornos. Falta en partidas viejas. */
+  peakPopulation?: number;
   priorities: Record<JobKind, number>;
   enemies: EnemySave[];
   lastWave: number;

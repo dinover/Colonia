@@ -40,7 +40,8 @@ dificultad y la semilla, o se sigue la partida guardada con *Continuar*. Con
   - **Lo que hago**: cultivo (`A`), camino (`R`), torreta (`T`) y borrar
     (`B`). Son modos: dicen qué hace el botón izquierdo, y volver a apretar uno
     vuelve a cultivo. Al lado, prioridades (`P`, con cuántos trabajos esperan)
-    y registro (`L`, con un lacre si hay algo nuevo) abren un cajón.
+    y el libro de la aldea, con dos pestañas: saberes (`S`) y registro (`L`).
+    Lleva un lacre si hay algo nuevo y una barrita con lo que está por aprenderse.
   - **Lo que se viene**: el cielo, donde el sol y la luna cruzan mientras pasa el
     tiempo, y qué noche es; cómo está la aldea (farol, cuerno o enemigos); la
     cabaña con su vida; y los guardias de noche, con `−` y `+` (también con las
@@ -136,6 +137,19 @@ guardia menos patrullando: ahí está el intercambio.
 Con el dinero se compran más aldeanos, que trabajan más rápido pero también
 comen más.
 
+**La aldea aprende sola.** Cada tantos días alguien le encuentra la vuelta a algo
+de lo que hace siempre: el que cosecha, a la hoz; el que ronda, al filo. Son
+mejoras chicas y para toda la aldea, y dependen de a qué le dedica el tiempo la
+gente. No se llega a aprender todo en una partida, así que dos aldeas no terminan
+iguales.
+
+En el libro de la aldea se ve lo aprendido, lo que falta y lo que están
+aprendiendo. Cada paso tiene dos lados y se toma uno solo: se puede marcar cuál,
+y si no, eligen ellos. Lo que aprenden se nota en el pueblo: surcos más prolijos,
+herramientas en la mano, escudos, una olla al fuego, un puesto de feria. Y a
+medida que llega gente, la aldea se va llenando de cosas: macetas, cercos,
+faroles, gallinas.
+
 La partida se guarda sola en el navegador cada amanecer y al cerrar la
 pestaña, y a mano desde la pausa. Hay una sola partida guardada: en el título
 aparece *Continuar*, y empezar una nueva la reemplaza recién cuando la nueva se
@@ -217,6 +231,11 @@ Andando:
   igual les pasen cosas. Se ve en el registro, en la ficha de
   cada uno, en un globito cada tanto y en algún comentario sobre lo que decide
   el jugador. Se apaga con `SOCIAL.enabled`
+- Saberes: la aldea aprende mejoras según lo que hace cada día, el jugador puede
+  elegir el lado en el libro, y cada una se ve en el pueblo (`PLAN-SABERES.md`).
+  Se apaga con `KNOWLEDGE.enabled`
+- Decoración que aparece al crecer la población, en la cabaña, los campos, los
+  caminos y las torretas (tandas 9 y 10)
 
 Pendiente (en orden sugerido):
 
@@ -275,10 +294,13 @@ src/
   render/borders.ts     bordes irregulares donde se tocan dos biomas
   render/fx.ts          virotes, humo, temblor de cámara y partículas
   render/nightSky.ts    la oscuridad de la noche, recortada por las luces
+  render/skins.ts       aldeanos y construcciones con las capas de lo aprendido
+  render/decor.ts       objetos de las mejoras, detalles por población y gallinas
   render/bubbles.ts     globitos con ícono sobre los aldeanos
   audio/sound.ts        efectos y música sintetizados con Web Audio
   ui/kit.ts             paleta, letras, panel y botón comunes a las escenas
   ui/bar.ts             cuerpo de la barra, reparto de los lugares y el cielo
+  ui/book.ts            el libro de la aldea: saberes y registro
   ui/help.ts            carteles de ayuda al pasar el mouse
   input/ShapeDrawer.ts  arrastre de rectángulo (campo) o L (camino) y vista previa
   sim/jobs.ts           bolsa de trabajos derivada del estado de los tiles
@@ -289,6 +311,7 @@ src/
   sim/combat.ts         lo que comparten los dos bandos: blancos y barra de vida
   sim/colony.ts         dinero, comida, ciclo día/noche, hambre y estado de la despensa
   sim/social.ts         vida de los aldeanos: recuerdos, relaciones, ánimo, registro
+  sim/knowledge.ts      saberes: lo que la aldea aprende y lo que mejora
   save/savegame.ts      forma de la partida guardada y acceso a localStorage
   scenes/               Boot (carga), Title, Game (mundo), Ui (HUD), End (final)
 public/assets/          los PNG y el manifest.json del handoff de Claude Design

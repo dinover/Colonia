@@ -162,7 +162,8 @@ export class HelpTip extends Phaser.GameObjects.Container {
       }
     }
     left = Math.round(Phaser.Math.Clamp(left, min, Math.max(min, max)));
-    this.setPosition(left, Math.round(y));
+    // Un cartel alto sobre algo que está arriba se saldría de la pantalla.
+    this.setPosition(left, Math.max(6, Math.round(y)));
 
     // La primera fila de la punta pisa la última del cartel: así el borde se abre.
     this.point

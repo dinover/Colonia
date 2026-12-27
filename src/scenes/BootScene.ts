@@ -51,6 +51,37 @@ export class BootScene extends Phaser.Scene {
       this.load.spritesheet(key, `${key}.png`, { frameWidth: 16, frameHeight: 16 });
     }
 
+    // Lo que aprende la aldea (tanda 9) y los detalles al crecer (tanda 10). Las
+    // capas van como imagen entera: las recorta `render/skins.ts`.
+    for (const key of [
+      'terrain-arado-surcos',
+      'trigo-elegido',
+      'guardia-capas',
+      'aldeano-capas',
+      'torreta-capas',
+      'torreta-adornos',
+      'cabana-capas',
+      'cabana-adornos',
+      'virote-hierro',
+      'piedra-honda',
+    ]) {
+      this.load.image(key, `${key}.png`);
+    }
+    for (const key of [
+      'herramientas',
+      'saberes-objetos',
+      'olla-comun',
+      'deco-casa',
+      'deco-campo',
+      'deco-camino',
+      'deco-torre',
+      'gallina',
+      'ui-pestana',
+    ]) {
+      this.load.spritesheet(key, `${key}.png`, { frameWidth: 16, frameHeight: 16 });
+    }
+    this.load.spritesheet('saberes-grandes', 'saberes-grandes.png', { frameWidth: 32, frameHeight: 32 });
+
     // Spritesheet aunque la v1 sea un solo cuadro: la v2 trae uno por dirección.
     this.load.spritesheet('unit-villager-hurt', 'unit-villager-hurt.png', { frameWidth: 16, frameHeight: 16 });
     // Antorcha y virote: si faltan, `Effects.buildTextures` dibuja unos de respaldo.
@@ -74,6 +105,8 @@ export class BootScene extends Phaser.Scene {
       ['ui-astros', 12, 12],
       ['ui-etiqueta', 16, 12],
       ['ui-marcas', 8, 8],
+      ['ui-saber', 32, 32],
+      ['saberes-iconos', 24, 24],
     ] as const) {
       this.load.spritesheet(key, `${key}.png`, { frameWidth, frameHeight });
     }

@@ -16,6 +16,8 @@ const ICONS: Record<BubbleIcon, { color: string; rows: string[] }> = {
   nube: { color: '#6c7fa0', rows: ['..XXX..', '.XXXXX.', 'XXXXXXX', '.......', '.X..X..', '..X..X.'] },
   rayo: { color: '#e0a826', rows: ['...XX..', '..XX...', '.XXXX..', '...XX..', '..XX...', '..X....'] },
   estrella: { color: '#e8b830', rows: ['...X...', '..XXX..', 'XXXXXXX', '.XXXXX.', '.XX.XX.', '.X...X.'] },
+  // Un destello, no una lamparita: acá no hay.
+  idea: { color: '#e08a2a', rows: ['...X...', '.X...X.', '..XXX..', 'X.XXX.X', '..XXX..', '.X...X.'] },
   pregunta: { color: '#9a6a3a', rows: ['..XXX..', '.X...X.', '....X..', '...X...', '.......', '...X...'] },
 };
 

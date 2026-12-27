@@ -210,6 +210,19 @@ export const REST = {
   healDays: 1,
 };
 
+/**
+ * Hondas: con esa mejora, los guardias tiran piedras mientras se acercan. TUNE
+ *
+ * Una piedra vale medio golpe. En lo que tardan en juntarse tiran una o dos, así
+ * que entre tres se ahorran un golpe largo: no reemplaza al cuerpo a cuerpo.
+ */
+export const SLING = {
+  rangeTiles: 4.5,
+  seconds: 1.5,
+  /** Daño respecto del golpe del enemigo (`COMBAT.enemyDamage`). */
+  damage: 0.75,
+};
+
 /** Combate: el aldeano pega 1.5x lo que pega el enemigo. TUNE */
 export const COMBAT = {
   villagerDamageMultiplier: 1.5,
@@ -513,6 +526,212 @@ export const SOCIAL = {
   bubbleShowSeconds: 3,
   /** Entradas que guarda el registro de la aldea. */
   logSize: 60,
+};
+
+/** Las tres cosas en las que la aldea puede mejorar. */
+export type Branch = 'tierra' | 'guardia' | 'monte';
+
+/** En qué se le va el tiempo a un aldeano, de lo que enseña algo. */
+export type Activity = 'sembrar' | 'cosechar' | 'rondar' | 'operar' | 'pelear' | 'limpiar' | 'explorar';
+
+/** Lo que una mejora puede cambiar. Cada una es un multiplicador que arranca en 1. */
+export type BonusKey =
+  | 'sowSpeed'
+  | 'harvestSpeed'
+  | 'growth'
+  | 'harvestFood'
+  | 'harvestMoney'
+  | 'appetite'
+  | 'guardDamage'
+  | 'turretDamage'
+  | 'turretRange'
+  | 'villagerHp'
+  | 'woundedDays'
+  | 'clearSpeed'
+  | 'vision'
+  | 'propMoney'
+  | 'walkSpeed'
+  | 'cabinHp'
+  | 'turretCost';
+
+export type SkillId =
+  | 'surcos'
+  | 'hoz'
+  | 'semilla'
+  | 'trilla'
+  | 'feria'
+  | 'olla'
+  | 'filo'
+  | 'virotes'
+  | 'escudos'
+  | 'mira'
+  | 'vendas'
+  | 'hondas'
+  | 'hachas'
+  | 'baqueanos'
+  | 'lena'
+  | 'paso'
+  | 'vigas'
+  | 'piedra';
+
+/** Una mejora. Agregar otra es sumar una fila en `KNOWLEDGE.skills` (y su `SkillId`). */
+export interface Skill {
+  id: SkillId;
+  /** Cómo se llama en el libro. */
+  name: string;
+  branch: Branch;
+  /** Escalón dentro de la rama, desde 0. */
+  step: number;
+  /** Lo que se dice al descubrirlo: "le encontró la vuelta a …". */
+  craft: string;
+  /** Qué cambia, en palabras y sin números. */
+  text: string;
+  effect: Partial<Record<BonusKey, number>>;
+  /** Qué hace la gente que descubre esto. Vacío: no hay costumbre que lo incline. */
+  habits: readonly Activity[];
+  /** No la eligen solos si la aldea no tiene ninguna torreta. */
+  needsTurret?: boolean;
+}
+
+/**
+ * Lo que la aldea aprende sola (ver `PLAN-SABERES.md` y `sim/knowledge.ts`). TUNE
+ *
+ * Se gana lo mismo por día tenga la aldea dos personas o cuarenta: si crecer
+ * diera mejoras, y las mejoras hicieran crecer, la partida se decidiría en la
+ * primera semana. Los tres escalones de las tres ramas suman 33 puntos y una
+ * partida da unos 27: no se llega a todo, a propósito.
+ */
+export const KNOWLEDGE = {
+  enabled: true,
+  pointsPerDay: 1,
+  /** Lo que cuesta cada escalón, igual en las tres ramas. */
+  stepCost: [2.5, 3.5, 5],
+  /** Con esta parte del escalón hecha se avisa que alguien anda en algo: es el momento de elegir. */
+  hintAt: 0.75,
+  /**
+   * A qué rama enseña cada cosa, y cuánto vale un segundo. Pelear enseña el
+   * doble. El monte, el triple: se limpia una vez y se cosecha siempre, y sin
+   * eso se llevaba el 5 % del tiempo y no aprendía nada hasta el final.
+   */
+  activities: {
+    sembrar: { branch: 'tierra', weight: 1 },
+    cosechar: { branch: 'tierra', weight: 1 },
+    rondar: { branch: 'guardia', weight: 1 },
+    operar: { branch: 'guardia', weight: 1 },
+    pelear: { branch: 'guardia', weight: 2 },
+    limpiar: { branch: 'monte', weight: 3 },
+    explorar: { branch: 'monte', weight: 3 },
+  } as Record<Activity, { branch: Branch; weight: number }>,
+  /**
+   * Las mejoras. En cada escalón se toma una y la otra queda cerrada por esa
+   * partida. Las que aceleran son velocidades: el tiempo se divide por ellas.
+   *
+   * Ojo con el daño: los golpes son enteros. Un enemigo de 30 de vida cae en 5
+   * golpes de 6, y con 15 % más seguirían siendo 5. Con 25 % son 4 (y la torreta
+   * pasa de 3 tiros a 2). Si se toca `COMBAT.enemyHp`, rehacer esta cuenta.
+   */
+  skills: [
+    {
+      id: 'surcos', name: 'Surcos derechos', branch: 'tierra', step: 0, craft: 'los surcos', text: 'aran y siembran más rápido',
+      effect: { sowSpeed: 1.25 }, habits: ['sembrar'],
+    },
+    {
+      id: 'hoz', name: 'Hoz afilada', branch: 'tierra', step: 0, craft: 'la hoz', text: 'cosechan más rápido',
+      effect: { harvestSpeed: 1.3 }, habits: ['cosechar'],
+    },
+    {
+      id: 'semilla', name: 'Semilla elegida', branch: 'tierra', step: 1, craft: 'la semilla', text: 'el trigo crece antes',
+      effect: { growth: 1.15 }, habits: ['sembrar'],
+    },
+    {
+      id: 'trilla', name: 'Buena trilla', branch: 'tierra', step: 1, craft: 'la trilla', text: 'cada cosecha rinde más comida',
+      effect: { harvestFood: 1.2 }, habits: ['cosechar'],
+    },
+    {
+      id: 'feria', name: 'Día de feria', branch: 'tierra', step: 2, craft: 'la feria', text: 'la cosecha se vende mejor',
+      effect: { harvestMoney: 1.25 }, habits: [],
+    },
+    {
+      id: 'olla', name: 'Olla común', branch: 'tierra', step: 2, craft: 'la olla común', text: 'la comida alcanza para más',
+      effect: { appetite: 0.85 }, habits: [],
+    },
+    {
+      id: 'filo', name: 'Buen filo', branch: 'guardia', step: 0, craft: 'el filo', text: 'los guardias pegan más fuerte',
+      effect: { guardDamage: 1.25 }, habits: ['rondar', 'pelear'],
+    },
+    {
+      id: 'virotes', name: 'Virotes de hierro', branch: 'guardia', step: 0, craft: 'los virotes', text: 'las torretas pegan más fuerte',
+      effect: { turretDamage: 1.25 }, habits: ['operar'], needsTurret: true,
+    },
+    {
+      id: 'escudos', name: 'Escudos', branch: 'guardia', step: 1, craft: 'los escudos', text: 'aguantan más golpes',
+      effect: { villagerHp: 1.2 }, habits: ['rondar', 'pelear'],
+    },
+    {
+      id: 'mira', name: 'Mira larga', branch: 'guardia', step: 1, craft: 'la mira', text: 'las torretas llegan más lejos',
+      effect: { turretRange: 1.2 }, habits: ['operar'], needsTurret: true,
+    },
+    {
+      id: 'vendas', name: 'Vendas', branch: 'guardia', step: 2, craft: 'las vendas', text: 'los heridos se curan antes',
+      effect: { woundedDays: 0.5 }, habits: ['pelear'],
+    },
+    // La única que no cambia un número: ver `SLING`.
+    {
+      id: 'hondas', name: 'Hondas', branch: 'guardia', step: 2, craft: 'las hondas',
+      text: 'los guardias tiran piedras antes de chocar',
+      effect: {}, habits: ['operar'],
+    },
+    {
+      id: 'hachas', name: 'Buenas hachas', branch: 'monte', step: 0, craft: 'las hachas', text: 'limpian el terreno más rápido',
+      effect: { clearSpeed: 1.3 }, habits: ['limpiar'],
+    },
+    {
+      id: 'baqueanos', name: 'Baqueanos', branch: 'monte', step: 0, craft: 'las sendas', text: 'ven más lejos en la niebla',
+      effect: { vision: 1.4 }, habits: ['explorar'],
+    },
+    {
+      id: 'lena', name: 'Leña vendida', branch: 'monte', step: 1, craft: 'la leña', text: 'árboles y piedras se venden mejor',
+      effect: { propMoney: 1.25 }, habits: ['limpiar'],
+    },
+    {
+      id: 'paso', name: 'Buen paso', branch: 'monte', step: 1, craft: 'las botas', text: 'todos caminan más rápido',
+      effect: { walkSpeed: 1.1 }, habits: ['explorar'],
+    },
+    {
+      id: 'vigas', name: 'Vigas nuevas', branch: 'monte', step: 2, craft: 'las vigas', text: 'la cabaña aguanta más',
+      effect: { cabinHp: 1.25 }, habits: [],
+    },
+    {
+      id: 'piedra', name: 'Piedra labrada', branch: 'monte', step: 2, craft: 'la piedra', text: 'las torretas cuestan menos',
+      effect: { turretCost: 0.8 }, habits: [], needsTurret: true,
+    },
+  ] as readonly Skill[],
+};
+
+/**
+ * Detalles sueltos que aparecen al crecer la aldea (`render/decor.ts`). No hacen
+ * nada ni frenan a nadie. TUNE
+ */
+export const DECOR = {
+  /**
+   * Con cuánta gente se llega a cada nivel. Cuenta el máximo que hubo, no la de
+   * ahora: si muere gente, lo que ya estaba queda.
+   */
+  steps: [4, 7, 11, 16, 22, 29, 37, 46],
+  /** Cada campo y cada torreta lleva uno de cada tantos detalles: entre dos los tienen todos. */
+  spread: 2,
+  /** Un detalle cada tantos tiles de camino. */
+  roadEvery: 8,
+  /** Topes en toda la aldea, para que el mapa no se llene. */
+  max: { campo: 14, camino: 16, torre: 14 },
+  /** Nivel en que se suma cada adorno: flores y banderines; paño y banderín. */
+  cabinLayers: [3, 6],
+  turretLayers: [3, 6],
+  /** Nivel en que llega cada gallina, y cuánto se alejan de la cabaña, en tiles. */
+  hens: [2, 4, 6],
+  henRange: 4,
+  /** Tiles por segundo. */
+  henSpeed: 0.8,
 };
 
 /** Nombres de los aldeanos, con su género para conjugar "herido" o "herida". */

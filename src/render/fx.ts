@@ -35,10 +35,15 @@ const FIREFLIES_PER_SECOND = 3;
 
 export type Shake = keyof typeof SHAKES;
 
+/** Lo que vuela: el virote sale de la torreta, la piedra de la honda de un guardia. */
+export type Shot = 'virote' | 'virote-hierro' | 'piedra-honda';
+
 interface Bolt {
   image: Phaser.GameObjects.Image;
   target: Target;
   onHit: () => void;
+  /** Deja una estela de luz. La piedra no brilla. */
+  trail: boolean;
 }
 
 export class Effects {
@@ -143,17 +148,18 @@ export class Effects {
   }
 
   /**
-   * Virote de torreta. Persigue al blanco (que se mueve) y recién al llegar
-   * llama a `onHit`. Si el blanco cae antes por otro golpe, el virote se pierde.
+   * Un tiro. Persigue al blanco (que se mueve) y recién al llegar llama a
+   * `onHit`. Si el blanco cae antes por otro golpe, se pierde.
    */
-  bolt(fromX: number, fromY: number, target: Target, onHit: () => void): void {
+  bolt(fromX: number, fromY: number, target: Target, onHit: () => void, shot: Shot = 'virote'): void {
+    const stone = shot === 'piedra-honda';
     // Pivotea en la punta, que es el último píxel a la derecha: así el golpe
     // cae cuando la punta toca al blanco y no cuando llega el centro del asta.
-    const image = this.scene.add.image(fromX, fromY, 'virote').setDepth(8);
-    image.setOrigin((image.width - 0.5) / image.width, 0.5);
+    const image = this.scene.add.image(fromX, fromY, shot).setDepth(8);
+    if (!stone) image.setOrigin((image.width - 0.5) / image.width, 0.5);
     image.setRotation(Math.atan2(target.worldY - fromY, target.worldX - fromX));
-    this.bolts.push({ image, target, onHit });
-    this.audio?.play('virote', fromX, fromY);
+    this.bolts.push({ image, target, onHit, trail: !stone });
+    this.audio?.play(stone ? 'honda' : 'virote', fromX, fromY);
   }
 
   /** Muerte de un enemigo: se deshace en humo. El jefe además sacude todo. */
@@ -169,6 +175,11 @@ export class Effects {
   dust(x: number, y: number): void {
     this.smoke.explode(18, x, y);
     this.audio?.play('obra', x, y);
+  }
+
+  /** Chispas de algo nuevo que apareció en la aldea. Sin sonido: lo pone el aviso. */
+  sparkle(x: number, y: number): void {
+    this.embers.explode(16, x, y);
   }
 
   shake(kind: Shake): void {
@@ -245,7 +256,7 @@ export class Effects {
       bolt.image.x += (dx / gap) * step;
       bolt.image.y += (dy / gap) * step;
       bolt.image.setRotation(Math.atan2(dy, dx));
-      this.trail.emitParticleAt(bolt.image.x, bolt.image.y);
+      if (bolt.trail) this.trail.emitParticleAt(bolt.image.x, bolt.image.y);
     }
   }
 

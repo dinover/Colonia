@@ -4,6 +4,7 @@ import {
   BOSS,
   COMBAT,
   CROP,
+  DECOR,
   MAP_H,
   MAP_W,
   ARRIVAL,
@@ -16,10 +17,14 @@ import {
   WAVES,
   RESCUE,
   ZOOM,
+  type Branch,
   type Difficulty,
+  type SkillId,
 } from '../config';
 import { Tileset, TILESET_KEY } from '../render/tileset';
 import { Effects } from '../render/fx';
+import { SKIN, Skins, TOOL } from '../render/skins';
+import { Decor } from '../render/decor';
 import { soundFor, type Mood, type SoundBoard } from '../audio/sound';
 import { NightSky, skyAt } from '../render/nightSky';
 import { DIR, roadPiece } from '../render/roads';
@@ -33,6 +38,7 @@ import { ShapeDrawer } from '../input/ShapeDrawer';
 import { JOB_KINDS, JobBoard, type JobKind } from '../sim/jobs';
 import { VillagerManager, type LifeEvent, type VillagerContext } from '../sim/villagers';
 import { Society, type Decision, type SocietyHooks } from '../sim/social';
+import { Knowledge, type Discovery, type Hint } from '../sim/knowledge';
 import { Bubbles } from '../render/bubbles';
 import { EnemyManager, WaveCalendar, type EnemyContext } from '../sim/enemies';
 import { Squads, type SquadContext } from '../sim/squads';
@@ -41,6 +47,7 @@ import type { Target } from '../sim/combat';
 import { FlowField } from '../world/flowfield';
 import { Colony, type ColonyHooks } from '../sim/colony';
 import { clearSave, encodeRuns, forEachSetRun, writeSave, type SaveData } from '../save/savegame';
+import type { KnowledgeView } from '../ui/book';
 import type { Mode, UiScene } from './UiScene';
 import type { EndData, RunStats } from './EndScene';
 
@@ -61,6 +68,13 @@ const LIGHT_RADIUS = { torch: 4.5, turret: 6, cabin: 3.5 };
 
 /** Cuánto tarda la cámara en ir a mirar la oleada y cuánto se queda ahí, en ms. */
 const WAVE_LOOK = { panMs: 900, holdMs: 1600 };
+
+/** En qué anda el que está por descubrir algo, según la rama. */
+const TINKERS: Record<Branch, string> = {
+  tierra: 'en los campos',
+  guardia: 'con las armas',
+  monte: 'en el monte',
+};
 
 /** Pausa entre que se decide la partida y aparece el cartel, para ver qué pasó. */
 const END_DELAY_MS = 1800;
@@ -109,7 +123,14 @@ export class GameScene extends Phaser.Scene {
   /** Vida de los aldeanos. En null si el experimento está apagado (`SOCIAL.enabled`). */
   private society: Society | null = null;
   private societyHooks!: SocietyHooks;
+  /** Lo que la aldea va aprendiendo sola, y los multiplicadores que da. */
+  private knowledge!: Knowledge;
   private bubbles!: Bubbles;
+  /** Cómo se ve la aldea según lo que sabe y cuánto creció. */
+  private skins!: Skins;
+  private decor!: Decor;
+  /** El máximo de gente que tuvo la aldea: los adornos no se van si alguien muere. */
+  private peakPopulation = 0;
   /** Versión del registro que ya tiene el HUD. */
   private shownLog = -1;
   /** Dónde arrancó el click izquierdo, para distinguir un click de un arrastre. */
@@ -172,14 +193,17 @@ export class GameScene extends Phaser.Scene {
     this.road = this.roads.count;
 
     this.crops = new CropField(this.world);
-    this.jobs = new JobBoard(this.world, this.crops);
-    this.villagers = new VillagerManager(this);
+    this.knowledge = new Knowledge(seed);
+    const { bonus } = this.knowledge;
+    this.jobs = new JobBoard(this.world, this.crops, bonus);
+    this.villagers = new VillagerManager(this, bonus);
     this.enemies = new EnemyManager(this);
     this.turrets = new TurretManager(this);
-    this.colony = new Colony(data.difficulty);
+    this.colony = new Colony(data.difficulty, bonus);
 
     // Antes que nada: arma las texturas de antorcha que usan los aldeanos al nacer.
     this.fx = new Effects(this);
+    this.skins = new Skins(this, this.tileset);
     this.buildGroundLayer();
     this.buildBorderLayer();
     this.buildRoadLayer();
@@ -197,6 +221,7 @@ export class GameScene extends Phaser.Scene {
     this.setupDrawing();
     this.setupSimulation();
     this.setupSociety(seed);
+    this.setupDecor();
     this.waves = new WaveCalendar(seed);
     this.animateWater();
     this.revealCircle(this.world.cabin.x + 1, this.world.cabin.y + 1, INITIAL_REVEAL);
@@ -209,6 +234,8 @@ export class GameScene extends Phaser.Scene {
       }
     }
     this.setupAutosave();
+    this.peakPopulation = Math.max(this.peakPopulation, this.villagers.count);
+    this.refreshLook();
 
     this.scene.launch('ui', { seed });
     const ui = this.scene.get('ui').events;
@@ -220,6 +247,11 @@ export class GameScene extends Phaser.Scene {
     ui.on('borrar', () => this.toggleMode('borrar'));
     ui.on('poner-torreta', () => this.toggleMode('torreta'));
     ui.on('prioridad', (kind: JobKind, level: number) => this.jobs.setPriority(kind, level));
+    ui.on('preferir-saber', (branch: Branch, id: SkillId) => {
+      // Apretar el que ya estaba marcado lo suelta: vuelven a decidir ellos.
+      this.knowledge.prefer(branch, this.knowledge.view(branch).preferred === id ? null : id);
+      this.ui()?.setKnowledge(this.knowledgeView());
+    });
     ui.on('escape', () => this.escape());
     ui.on('pausa', () => this.pause());
     ui.on('guardar', () => this.ui()?.saved(this.saveGame(), this.colony.day));
@@ -247,8 +279,10 @@ export class GameScene extends Phaser.Scene {
     this.checkEmptyVillage(seconds);
 
     // El trigo que maduró en este tick genera trabajo de cosecha.
-    for (const tile of this.crops.update(seconds)) this.jobs.refresh(tile);
+    // Con mejor semilla, para el trigo pasa más tiempo que para el resto.
+    for (const tile of this.crops.update(seconds * this.knowledge.bonus.growth)) this.jobs.refresh(tile);
     this.repaintCrops();
+    this.decor.update(seconds, this.colony.isNight);
 
     this.fx.update(seconds, this.colony.isNight, (fn) => {
       this.villagers.forEachLight(fn);
@@ -425,7 +459,7 @@ export class GameScene extends Phaser.Scene {
   private placeCabin(): void {
     const { cabin } = this.world;
     this.cabinSprite = this.add
-      .image(cabin.x * TILE, cabin.y * TILE, 'building-cabin')
+      .image(cabin.x * TILE, cabin.y * TILE, SKIN.cabin)
       .setOrigin(0, 0)
       .setDepth(5);
     // Arriba a la derecha del techo: más o menos donde iría la chimenea.
@@ -472,13 +506,22 @@ export class GameScene extends Phaser.Scene {
       isRoad: (tile) => this.road[tile] > 0,
       nearestEnemy: (x, y, within) => this.enemies.nearest(x, y, within),
       showImpact: (x, y) => this.fx.impact(x, y),
+      hasSlings: () => this.knowledge.has('hondas'),
+      sling: (x, y, target, damage) => this.fx.bolt(x, y, target, () => target.hurt(damage), 'piedra-honda'),
+      toolFor: ({ kind, tile }) => {
+        const rock = this.world.prop[tile] === PROP.rock;
+        if (kind === 'clear' && this.knowledge.has('hachas')) return rock ? TOOL.pico : TOOL.hacha;
+        if (kind === 'till' && this.knowledge.has('surcos')) return TOOL.azada;
+        return kind === 'harvest' && this.knowledge.has('hoz') ? TOOL.hoz : null;
+      },
       onWounded: () => {
         this.audio?.play('herido');
         this.ui()?.flash('un guardia cayó herido');
       },
       isRevealed: (tile) => this.revealed[tile] === 1,
       revealAround: (tile) => {
-        this.revealCircle(tileX(tile), tileY(tile), VILLAGER.visionRadius);
+        const radius = Math.round(VILLAGER.visionRadius * this.knowledge.bonus.vision);
+        this.revealCircle(tileX(tile), tileY(tile), radius);
       },
       onMoney: (amount) => {
         this.colony.money += amount;
@@ -492,6 +535,7 @@ export class GameScene extends Phaser.Scene {
         this.propLayer.putTileAt(-1, tileX(tile), tileY(tile), false);
       },
       onLife: (event) => this.onLife(event),
+      onPractice: (id, activity, seconds) => this.knowledge.practice(id, activity, seconds),
     };
 
     // Los enemigos vadean el río y no les importa la niebla: el agua frena la
@@ -530,16 +574,21 @@ export class GameScene extends Phaser.Scene {
     };
 
     this.turretContext = {
+      bonus: this.knowledge.bonus,
       nearestEnemy: (x, y, within) => this.enemies.nearest(x, y, within),
       hasOperator: (post) => this.villagers.isOperating(post),
-      fire: (x, y, target, damage) => this.fx.bolt(x, y, target, () => target.hurt(damage)),
+      fire: (x, y, target, damage) =>
+        this.fx.bolt(x, y, target, () => target.hurt(damage), this.knowledge.has('virotes') ? 'virote-hierro' : 'virote'),
     };
 
     this.colonyHooks = {
       population: () => this.villagers.count,
       onStarve: () => {
         const id = this.villagers.removeOne(this.villagerContext);
-        if (id !== null) this.society?.die(id, this.colony.day, 'hambre');
+        if (id !== null) {
+          this.society?.die(id, this.colony.day, 'hambre');
+          this.knowledge.forget(id);
+        }
         this.stats.starved++;
         this.ui()?.flash('un aldeano murió de hambre');
       },
@@ -655,6 +704,9 @@ export class GameScene extends Phaser.Scene {
       food: this.colony.foodReport(this.villagers.count).status,
       healed,
     });
+    const discovery = final || this.defeated ? null : this.learn(day);
+    // Se pide siempre, así no queda para mañana, pero con una noticia por día alcanza.
+    const hint = this.knowledge.takeHint();
     if (arrived) this.comment('llegada');
     // Cada amanecer queda guardado: si se cierra la pestaña sin querer, se
     // pierde como mucho un día. El de la victoria no, la partida termina ahí.
@@ -670,10 +722,73 @@ export class GameScene extends Phaser.Scene {
       if (arrived) this.ui()?.flash('la despensa estaba llena · llegó alguien a vivir a la aldea');
       this.ui()?.announce('AMANECE', 'la aldea resistió la invasión', '#f4e07a');
       this.audio?.play('amanecer');
+      if (discovery) this.tellDiscovery(discovery, arrived ? 5600 : 2800);
+      else if (hint) this.tellHint(hint, day, arrived ? 5600 : 2800);
       return;
     }
     if (arrived) this.ui()?.flash('la despensa estaba llena · llegó alguien a vivir a la aldea');
-    else this.ui()?.flash(left > 0 ? `amaneció · se retiraron ${left} enemigos` : `día ${day}`);
+    // Que se descubrió algo dice más que el número del día, que está en la barra.
+    if (discovery) this.tellDiscovery(discovery, arrived ? 5600 : 0);
+    else if (hint) this.tellHint(hint, day, arrived ? 2800 : 0);
+    else if (!arrived) this.ui()?.flash(left > 0 ? `amaneció · se retiraron ${left} enemigos` : `día ${day}`);
+  }
+
+  /** Lo que la aldea aprendió ayer, si completó algo. */
+  private learn(day: number): Discovery | null {
+    const cabinBefore = this.cabinMaxHp;
+    const hpBefore = this.knowledge.bonus.villagerHp;
+    const discovery = this.knowledge.dawn(day, this.turrets.count);
+    if (!discovery) return null;
+    // Reforzarla suma lo nuevo, no repara lo que ya estaba roto.
+    this.cabinHp += this.cabinMaxHp - cabinBefore;
+    this.villagers.toughen(this.knowledge.bonus.villagerHp / hpBefore);
+    this.society?.learned(discovery.by, day, discovery.skill.craft, discovery.skill.text);
+    this.refreshLook();
+    return discovery;
+  }
+
+  private knowledgeView(): KnowledgeView {
+    return {
+      branches: {
+        tierra: this.knowledge.view('tierra'),
+        guardia: this.knowledge.view('guardia'),
+        monte: this.knowledge.view('monte'),
+      },
+      learned: this.knowledge.list().map(({ id, day, by }) => ({
+        id,
+        day,
+        by: by !== null && this.society ? this.society.nameOf(by) : null,
+      })),
+    };
+  }
+
+  /** El aviso espera a que pasen los otros del amanecer: comparten el mismo renglón. */
+  private tellDiscovery({ by, skill }: Discovery, delayMs: number): void {
+    const who = by !== null && this.society ? this.society.nameOf(by) : 'La aldea';
+    this.time.delayedCall(delayMs, () => {
+      this.audio?.play('compra');
+      this.ui()?.flash(`${who} le encontró la vuelta a ${skill.craft} · ${skill.text}`);
+      this.ui()?.notice('saberes');
+      for (const { x, y } of this.decor.spotsOf(skill.id)) this.fx.sparkle(x, y);
+    });
+  }
+
+  /** Alguien está por descubrir algo. Nada se frena: el libro espera al que quiera elegir. */
+  private tellHint({ branch, by }: Hint, day: number, delayMs: number): void {
+    const who = by !== null && this.society ? this.society.nameOf(by) : 'Alguien';
+    if (by !== null) this.society?.inspired(by, day);
+    this.time.delayedCall(delayMs, () => {
+      this.ui()?.flash(`${who} anda probando algo ${TINKERS[branch]}`);
+      this.ui()?.notice('saberes');
+    });
+  }
+
+  private get cabinMaxHp(): number {
+    return COMBAT.cabinHp * this.knowledge.bonus.cabinHp;
+  }
+
+  private get turretCost(): number {
+    return Math.round(TURRET.cost * this.knowledge.bonus.turretCost);
   }
 
   /**
@@ -707,6 +822,7 @@ export class GameScene extends Phaser.Scene {
     this.scene.sleep('ui');
 
     this.stats.days = this.colony.day;
+    this.stats.foodHarvested = Math.round(this.stats.foodHarvested);
     this.stats.population = this.villagers.count;
     this.stats.turrets = this.turrets.count;
     const data: EndData = {
@@ -781,8 +897,8 @@ export class GameScene extends Phaser.Scene {
    * ahora hay una pared.
    */
   private buildTurret(origin: number): void {
-    if (this.colony.money < TURRET.cost) {
-      this.ui()?.flash(`faltan $${TURRET.cost - this.colony.money} para una torreta`);
+    if (this.colony.money < this.turretCost) {
+      this.ui()?.flash(`faltan $${Math.ceil(this.turretCost - this.colony.money)} para una torreta`);
       return;
     }
 
@@ -803,10 +919,11 @@ export class GameScene extends Phaser.Scene {
       (tile) => this.revealed[tile] === 1 && !this.turrets.isPost(tile),
     );
 
-    this.colony.money -= TURRET.cost;
+    this.colony.money -= this.turretCost;
     this.placeTurret(origin, post);
     this.comment('torreta');
     this.enemyFlow = new FlowField(this.homeTile, (tile) => this.world.blocked[tile] === 0);
+    this.decor.refresh();
 
     const centre = TURRET.footprint / 2;
     this.fx.dust((tileX(origin) + centre) * TILE, (tileY(origin) + centre) * TILE);
@@ -876,7 +993,7 @@ export class GameScene extends Phaser.Scene {
   private buyVillager(): void {
     if (!this.colony.canBuyVillager()) {
       this.audio?.play('error');
-      this.ui()?.flash(`faltan $${this.colony.villagerCost - this.colony.money} para un aldeano`);
+      this.ui()?.flash(`faltan $${Math.ceil(this.colony.villagerCost - this.colony.money)} para un aldeano`);
       return;
     }
     this.colony.buyVillager();
@@ -903,6 +1020,55 @@ export class GameScene extends Phaser.Scene {
     if ((this.waves.nightsUntilRisk(this.colony.day) ?? Infinity) <= 1) {
       this.comment(delta > 0 ? 'guardiaSube' : 'guardiaBaja');
     }
+  }
+
+  // --- Cómo se ve la aldea -----------------------------------------------
+
+  private setupDecor(): void {
+    const { cabin } = this.world;
+    const house: number[] = [];
+    for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) house.push(idx(cabin.x + dx, cabin.y + dy));
+    this.decor = new Decor(this, {
+      seed: this.seed,
+      has: (id) => this.knowledge.has(id),
+      level: () => this.villageLevel,
+      free: (tile) => this.isBare(tile),
+      cabin: () => house,
+      fields: () => [...this.areas.areas.values()].map((area) => area.tiles),
+      roads: () => this.roads.strokeList(),
+      turrets: () => this.turrets.toSave().map(([origin]) => this.turretFootprint(origin)),
+    });
+  }
+
+  /** Suelo pelado y a la vista, donde un adorno no tapa nada ni se para nadie. */
+  private isBare(tile: number): boolean {
+    return (
+      this.revealed[tile] === 1 &&
+      this.isWalkable(tile) &&
+      this.world.prop[tile] === PROP.none &&
+      this.areas.owner[tile] === -1 &&
+      this.road[tile] === 0 &&
+      tile !== this.homeTile &&
+      !this.turrets.isPost(tile)
+    );
+  }
+
+  /** Cuántos escalones de `DECOR.steps` pasó la aldea. */
+  private get villageLevel(): number {
+    return DECOR.steps.filter((people) => this.peakPopulation >= people).length;
+  }
+
+  /** Cambió lo que se sabe o el tamaño de la aldea: se repinta y se acomodan los detalles. */
+  private refreshLook(): void {
+    this.skins.refresh((id) => this.knowledge.has(id), this.villageLevel);
+    this.decor.refresh();
+  }
+
+  private trackGrowth(): void {
+    if (this.villagers.count <= this.peakPopulation) return;
+    const before = this.villageLevel;
+    this.peakPopulation = this.villagers.count;
+    if (this.villageLevel !== before) this.refreshLook();
   }
 
   // --- Vida de los aldeanos ----------------------------------------------
@@ -1034,6 +1200,7 @@ export class GameScene extends Phaser.Scene {
     this.sky.update(this.cameras.main, sky, (fn) => {
       this.villagers.forEachLight((x, y) => fn(x, y, LIGHT_RADIUS.torch));
       this.turrets.forEachLight((x, y) => fn(x, y, LIGHT_RADIUS.turret));
+      this.decor.forEachLight(fn);
       // Luz de las ventanas: de noche adentro hay gente, y la cabaña es lo que se defiende.
       if (!this.defeated) {
         fn(this.cabinTarget.worldX, this.cabinTarget.worldY + TILE, LIGHT_RADIUS.cabin);
@@ -1045,10 +1212,12 @@ export class GameScene extends Phaser.Scene {
     this.uiElapsed += deltaSeconds;
     if (this.uiElapsed < UI_REFRESH) return;
     this.uiElapsed = 0;
+    this.trackGrowth();
 
     const ui = this.ui();
     if (!ui) return;
     ui.setFood(this.colony.foodReport(this.villagers.count));
+    ui.setTurretCost(this.turretCost);
     ui.setStats({
       money: Math.floor(this.colony.money),
       population: this.villagers.count,
@@ -1062,8 +1231,9 @@ export class GameScene extends Phaser.Scene {
     ui.setPriorities(levels, this.jobs.pendingByKind());
     if (this.society && this.society.logVersion !== this.shownLog) {
       this.shownLog = this.society.logVersion;
-      ui.setLog(this.society.recentLog(8));
+      ui.setLog(this.society.recentLog(16));
     }
+    ui.setKnowledge(this.knowledgeView());
     ui.setCanBuy(this.colony.canBuyVillager());
     ui.setGuards(this.villagers.guardCount, this.villagers.count);
     ui.setThreat({
@@ -1076,7 +1246,7 @@ export class GameScene extends Phaser.Scene {
       // trae a nadie más, y lo que haya en el mapa lo cuenta `enemies`.
       coming: !this.colony.isNight && this.invasionTonight() > 0,
     });
-    ui.setCabin(this.cabinHp / COMBAT.cabinHp);
+    ui.setCabin(this.cabinHp / this.cabinMaxHp);
   }
 
   // --- Campos y caminos --------------------------------------------------
@@ -1120,7 +1290,7 @@ export class GameScene extends Phaser.Scene {
   /** Marca en verde o rojo dónde caería la torreta que se está por poner. */
   private previewTurret(pointer: Phaser.Input.Pointer): void {
     const origin = this.tileUnder(pointer);
-    const valid = this.turretProblem(origin) === null && this.colony.money >= TURRET.cost;
+    const valid = this.turretProblem(origin) === null && this.colony.money >= this.turretCost;
     const tile = this.tileset.at(
       valid ? 'overlay-highlight-valid' : 'overlay-highlight-invalid',
     );
@@ -1154,6 +1324,7 @@ export class GameScene extends Phaser.Scene {
   /** Registra el campo, lo pinta y publica el trabajo. */
   private createArea(check: TileCheck & { ok: true }): void {
     const area = this.addField(check);
+    this.decor.refresh();
     this.comment('campoNuevo');
     const ui = this.ui();
     ui?.setAreas(this.areas.areas.size, this.areas.totalTiles());
@@ -1184,6 +1355,7 @@ export class GameScene extends Phaser.Scene {
    */
   private createRoad(check: TileCheck & { ok: true }): void {
     this.addRoad(check);
+    this.decor.refresh();
     this.ui()?.flash(`camino de ${check.tiles.length} tiles`);
   }
 
@@ -1224,6 +1396,7 @@ export class GameScene extends Phaser.Scene {
       this.areaLayer.putTileAt(-1, tileX(t), tileY(t), false);
       this.crops.reset(t);
     }
+    this.decor.refresh();
 
     const ui = this.ui();
     ui?.setAreas(this.areas.areas.size, this.areas.totalTiles());
@@ -1239,6 +1412,7 @@ export class GameScene extends Phaser.Scene {
     const freed = this.roads.remove(stroke);
     for (const t of freed) this.roadLayer.putTileAt(-1, tileX(t), tileY(t), false);
     this.repaintRoadsAround(freed);
+    this.decor.refresh();
     this.ui()?.flash('camino borrado');
   }
 
@@ -1314,6 +1488,8 @@ export class GameScene extends Phaser.Scene {
       turrets: this.turrets.toSave(),
       ...this.villagers.toSave(),
       social: this.society?.toSave() ?? null,
+      knowledge: this.knowledge.toSave(),
+      peakPopulation: this.peakPopulation,
       priorities,
       enemies: this.enemies.toSave(),
       lastWave: this.enemies.lastWave,
@@ -1333,11 +1509,14 @@ export class GameScene extends Phaser.Scene {
    * El orden importa: la niebla antes que los campos y caminos (no se valida
    * nada en la niebla), los props y el trigo antes que los campos (`JobBoard`
    * deriva los trabajos de cómo está cada tile al recibir el campo), y las
-   * torretas antes del campo de distancias de los enemigos.
+   * torretas antes del campo de distancias de los enemigos. Los saberes van
+   * primero: de ellos sale cuánta vida tiene cada uno.
    */
   private restore(save: SaveData): void {
+    if (save.knowledge) this.knowledge.restore(save.knowledge);
     this.colony.restore(save.colony);
     this.cabinHp = save.cabinHp;
+    this.peakPopulation = save.peakPopulation ?? 0;
     Object.assign(this.stats, save.stats);
 
     forEachSetRun(save.revealed, (tile) => this.revealTile(tile));

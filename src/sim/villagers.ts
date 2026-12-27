@@ -14,7 +14,8 @@
  */
 
 import Phaser from 'phaser';
-import { COMBAT, DAY_CYCLE, HARVEST, REST, SQUAD, TILE, VILLAGER } from '../config';
+import { COMBAT, DAY_CYCLE, HARVEST, REST, SLING, SQUAD, TILE, VILLAGER, type Activity } from '../config';
+import { SKIN, TOOL } from '../render/skins';
 import { findNearestMatching, findPath, type PathQuery } from '../world/pathfinding';
 import { idx, PROP, type World } from '../world/worldgen';
 import { tileX, tileY } from '../world/areas';
@@ -28,7 +29,8 @@ import {
   TORCH_ANIM,
   type Target,
 } from './combat';
-import type { Job, JobBoard } from './jobs';
+import type { Job, JobBoard, JobKind } from './jobs';
+import type { Bonus } from './knowledge';
 import type { Fighter, Order } from './squads';
 
 /** Filas del spritesheet de unidades. */
@@ -37,8 +39,18 @@ const FACE = { down: 0, up: 1, left: 2, right: 3 } as const;
 /** Segundos que espera un aldeano sin nada que hacer antes de volver a fijarse. */
 const IDLE_RETRY = 0.8;
 
-/** Texturas del aldeano común y del que está de guardia. */
-const SKIN = { villager: 'unit-villager', guard: 'unit-guard' } as const;
+/** Golpes por segundo del que trabaja con una herramienta, y cuánto la gira, en grados. */
+const SWING = { perSecond: 1.4, from: -35, to: 60 };
+/** El dibujo es tan alto como la persona: entero, tapaba la cara del que está al lado. */
+const TOOL_SCALE = 0.8;
+
+/** Qué se aprende haciendo cada trabajo (ver `KNOWLEDGE.activities`). */
+const JOB_ACTIVITY: Record<JobKind, Activity> = {
+  clear: 'limpiar',
+  till: 'sembrar',
+  plant: 'sembrar',
+  harvest: 'cosechar',
+};
 
 /**
  * Algo que le pasó a un aldeano y que puede importarle a su vida social. El
@@ -76,6 +88,12 @@ export interface VillagerContext {
   /** El enemigo más cercano a un punto, o null. */
   nearestEnemy: (x: number, y: number, withinPixels: number) => Target | null;
   showImpact: (x: number, y: number) => void;
+  /** ¿La aldea aprendió a usar hondas? */
+  hasSlings: () => boolean;
+  /** Un guardia tira una piedra. El daño se aplica al llegar. */
+  sling: (fromX: number, fromY: number, target: Target, damage: number) => void;
+  /** Qué herramienta lleva para este trabajo (cuadro de `herramientas`), o null si ninguna. */
+  toolFor: (job: Job) => number | null;
   /** Un guardia cayó herido y se retira a curarse. */
   onWounded: () => void;
   onMoney: (amount: number) => void;
@@ -85,6 +103,11 @@ export interface VillagerContext {
   onPropCleared: (tile: number) => void;
   /** Para la vida social. No cambia nada de la simulación. */
   onLife: (event: LifeEvent) => void;
+  /**
+   * Le dedicó este rato a algo que enseña. Va aparte de `onLife`: la vida social
+   * no toca el juego y se puede apagar, y esto sí cambia la partida.
+   */
+  onPractice: (id: number, activity: Activity, seconds: number) => void;
 }
 
 /**
@@ -101,6 +124,8 @@ export interface VillagerSave {
   woundedDays: number;
   resting: boolean;
   servedNight: boolean;
+  /** Cayó esta misma noche. Falta en partidas viejas: se deduce de `woundedDays`. */
+  fellTonight?: boolean;
   /** Multiplicador de todo lo que hace (ver `RESCUE`). Falta en partidas viejas: es 1. */
   pace?: number;
 }
@@ -123,6 +148,9 @@ class Villager implements Target {
   readonly id: number;
   readonly sprite: Phaser.GameObjects.Sprite;
   private readonly torch: Phaser.GameObjects.Sprite;
+  /** La herramienta en la mano. Se crea la primera vez que hace falta: las trae una mejora. */
+  private tool: Phaser.GameObjects.Image | null = null;
+  private toolFrame: number | null = null;
 
   /** Anotado para hacer la guardia. De día no cambia nada. */
   private assigned = false;
@@ -163,10 +191,14 @@ class Villager implements Target {
   private resting = false;
 
   private readonly bar: HealthBar;
-  private hp = COMBAT.villagerHp;
+  private hp: number;
+  private readonly bonus: Bonus;
   /** Días de juego que le faltan para volver a estar entero. */
   private woundedDays = 0;
+  /** Cayó esta misma noche y todavía no amaneció. */
+  private fellTonight = false;
   private attackIn = 0;
+  private slingIn = 0;
   private repathIn = 0;
   /** Quedó muy lastimado y se metió en la cabaña a curarse antes de volver. */
   private retreating = false;
@@ -174,9 +206,11 @@ class Villager implements Target {
   /** Fijo como el id: 1 para todos, `RESCUE.pace` para el que llegó a la aldea vacía. */
   readonly pace: number;
 
-  constructor(scene: Phaser.Scene, tile: number, id: number, pace = 1) {
+  constructor(scene: Phaser.Scene, tile: number, id: number, bonus: Bonus, pace = 1) {
     this.id = id;
     this.pace = pace;
+    this.bonus = bonus;
+    this.hp = this.maxHp;
     const x = (tileX(tile) + 0.5) * TILE;
     const y = (tileY(tile) + 0.5) * TILE;
 
@@ -188,6 +222,11 @@ class Villager implements Target {
     if (scene.anims.exists(TORCH_ANIM)) {
       this.torch.play({ key: TORCH_ANIM, startFrame: Phaser.Math.Between(0, 3) });
     }
+  }
+
+  /** Vida entera: puede subir a mitad de la partida si la aldea aprende. */
+  private get maxHp(): number {
+    return COMBAT.villagerHp * this.bonus.villagerHp;
   }
 
   /** ¿Está anotado para la guardia? De día sigue siendo un aldeano más. */
@@ -283,7 +322,7 @@ class Villager implements Target {
    * saldrían de a uno a meterse en una pelea perdida.
    */
   get convalescent(): boolean {
-    return this.wounded && this.woundedDays < COMBAT.woundedHealDays;
+    return this.wounded && !this.fellTonight;
   }
 
   /** ¿Pasa el día en la cabaña por la guardia de anoche? */
@@ -294,6 +333,11 @@ class Villager implements Target {
   /** ¿Está en condiciones de trabajar o pelear? */
   get fit(): boolean {
     return !this.wounded;
+  }
+
+  /** Aprendieron a aguantar más: el que estaba entero sigue entero. */
+  toughen(factor: number): void {
+    this.hp *= factor;
   }
 
   hurt(amount: number): void {
@@ -312,12 +356,13 @@ class Villager implements Target {
   startDay(): boolean {
     this.resting = this.servedNight;
     this.servedNight = false;
+    this.fellTonight = false;
     if (!this.wounded) return false;
 
     this.woundedDays--;
     if (this.woundedDays > 0) return false;
 
-    this.hp = COMBAT.villagerHp;
+    this.hp = this.maxHp;
     this.sprite.setTexture(SKIN.villager);
     this.sprite.setFrame(unitFrame(this.sprite, this.facing, 0));
     this.idleWait = 0;
@@ -333,6 +378,7 @@ class Villager implements Target {
     if (this.job) context.jobs.unclaim(this.job);
     this.sprite.destroy();
     this.torch.destroy();
+    this.tool?.destroy();
     this.bar.destroy();
   }
 
@@ -345,6 +391,7 @@ class Villager implements Target {
       woundedDays: this.woundedDays,
       resting: this.resting,
       servedNight: this.servedNight,
+      fellTonight: this.fellTonight,
       pace: this.pace,
     };
   }
@@ -355,6 +402,7 @@ class Villager implements Target {
     this.woundedDays = save.woundedDays;
     this.resting = save.resting;
     this.servedNight = save.servedNight;
+    this.fellTonight = save.fellTonight ?? save.woundedDays >= COMBAT.woundedHealDays;
     if (this.wounded) {
       this.sprite.setTexture('unit-villager-hurt');
       this.sprite.setFrame(unitFrame(this.sprite, this.facing, 0));
@@ -376,6 +424,9 @@ class Villager implements Target {
     // pelear y curarse salen todos de este delta.
     delta *= this.pace;
     this.attackIn -= delta;
+    this.slingIn -= delta;
+    // Antes que nada: más abajo hay varias salidas tempranas y quedaría en el aire.
+    this.updateTool();
     // El descanso dura el día: a la noche ya puede volver a la guardia.
     if (this.resting && context.isNight()) this.resting = false;
     this.updateDuty(context);
@@ -386,6 +437,7 @@ class Villager implements Target {
     // Adentro de la torreta no hace nada más: no sale a pelear, la maneja.
     if (this.operating) {
       if (context.isNight() && this.onDuty) {
+        context.onPractice(this.id, 'operar', delta);
         this.updateTorch();
         return;
       }
@@ -401,7 +453,7 @@ class Villager implements Target {
       // Los demás siguen guardados hasta que amanece o hasta que los anotan.
       if (context.isNight() && !this.assigned) return;
       if (this.retreating && context.isNight()) {
-        if (this.hp < COMBAT.villagerHp * SQUAD.returnHealth) return;
+        if (this.hp < this.maxHp * SQUAD.returnHealth) return;
       }
       this.retreating = false;
       this.leaveShelter(context);
@@ -410,9 +462,12 @@ class Villager implements Target {
     this.lookAround(context);
 
     if (this.updateFight(delta, context)) {
+      context.onPractice(this.id, 'pelear', delta);
       this.updateTorch();
       return;
     }
+    const activity = this.activity();
+    if (activity) context.onPractice(this.id, activity, delta);
 
     switch (this.state) {
       case 'idle':
@@ -427,7 +482,18 @@ class Villager implements Target {
     }
 
     this.updateTorch();
-    this.bar.update(this.worldX, this.worldY, this.hp / COMBAT.villagerHp);
+    this.bar.update(this.worldX, this.worldY, this.hp / this.maxHp);
+  }
+
+  /**
+   * Qué está practicando, o null si nada que enseñe. El viaje hasta el trabajo
+   * cuenta como el trabajo: si no, la guardia, que suma toda la noche, se
+   * llevaría siempre la mayor parte.
+   */
+  private activity(): Activity | null {
+    if (this.job) return JOB_ACTIVITY[this.job.kind];
+    if (this.onDuty) return this.retreating ? null : 'rondar';
+    return this.intent === 'explore' ? 'explorar' : null;
   }
 
   /**
@@ -440,7 +506,7 @@ class Villager implements Target {
   private updateFight(delta: number, context: VillagerContext): boolean {
     if (!this.onDuty) return false;
 
-    if (!this.retreating && this.hp <= COMBAT.villagerHp * SQUAD.retreatHealth) {
+    if (!this.retreating && this.hp <= this.maxHp * SQUAD.retreatHealth) {
       this.retreating = true;
       // Si iba a una torreta, que la cubra otro.
       this.post = null;
@@ -471,17 +537,23 @@ class Villager implements Target {
     if (victim) {
       if (this.attackIn <= 0) {
         this.attackIn = COMBAT.attackSeconds;
-        victim.hurt(COMBAT.enemyDamage * COMBAT.villagerDamageMultiplier);
+        victim.hurt(COMBAT.enemyDamage * COMBAT.villagerDamageMultiplier * this.bonus.guardDamage);
         context.showImpact(victim.worldX, victim.worldY);
         context.onLife({ kind: 'golpe', id: this.id });
       }
-      this.bar.update(this.worldX, this.worldY, this.hp / COMBAT.villagerHp);
+      this.bar.update(this.worldX, this.worldY, this.hp / this.maxHp);
       return true;
+    }
+
+    const gap = pixelDistance(this.worldX, this.worldY, foe.worldX, foe.worldY);
+    if (this.slingIn <= 0 && gap <= tilesToPixels(SLING.rangeTiles) && context.hasSlings()) {
+      this.slingIn = SLING.seconds;
+      context.sling(this.worldX, this.worldY, foe, COMBAT.enemyDamage * SLING.damage);
     }
 
     if (order?.hold) {
       this.sprite.setFrame(unitFrame(this.sprite, this.facing, 0));
-      this.bar.update(this.worldX, this.worldY, this.hp / COMBAT.villagerHp);
+      this.bar.update(this.worldX, this.worldY, this.hp / this.maxHp);
       return true;
     }
 
@@ -495,7 +567,7 @@ class Villager implements Target {
     }
 
     if (this.intent === 'fight' && this.path.length > 0) this.updateWalking(delta, context);
-    this.bar.update(this.worldX, this.worldY, this.hp / COMBAT.villagerHp);
+    this.bar.update(this.worldX, this.worldY, this.hp / this.maxHp);
     return true;
   }
 
@@ -504,13 +576,14 @@ class Villager implements Target {
    * volver a estar entero (`REST.healDays`).
    */
   private rest(delta: number): void {
-    const perSecond = COMBAT.villagerHp / (DAY_CYCLE.daySeconds * REST.healDays);
-    this.hp = Math.min(COMBAT.villagerHp, this.hp + perSecond * delta);
+    const perSecond = this.maxHp / (DAY_CYCLE.daySeconds * REST.healDays);
+    this.hp = Math.min(this.maxHp, this.hp + perSecond * delta);
   }
 
   /** Lo dejaron sin vida: se retira a la cabaña a convalecer unos días. */
   private fall(context: VillagerContext): void {
-    this.woundedDays = COMBAT.woundedHealDays;
+    this.woundedDays = Math.max(1, Math.round(COMBAT.woundedHealDays * this.bonus.woundedDays));
+    this.fellTonight = true;
     this.hp = 0;
     this.retreating = false;
     this.post = null;
@@ -562,7 +635,7 @@ class Villager implements Target {
     const tx = (tileX(target) + 0.5) * TILE + spread.x;
     const ty = (tileY(target) + 0.5) * TILE + spread.y;
 
-    let speed = VILLAGER.speed * TILE;
+    let speed = VILLAGER.speed * this.bonus.walkSpeed * TILE;
     if (context.isRoad(target)) speed *= VILLAGER.roadSpeed;
 
     const dx = tx - this.sprite.x;
@@ -781,8 +854,8 @@ class Villager implements Target {
       case 'harvest':
         context.crops.harvest(job.tile);
         // Parte se guarda para comer y parte se vende.
-        context.onFood(HARVEST.food, this.worldX, this.worldY);
-        context.onMoney(HARVEST.money);
+        context.onFood(HARVEST.food * this.bonus.harvestFood, this.worldX, this.worldY);
+        context.onMoney(HARVEST.money * this.bonus.harvestMoney);
         break;
     }
   }
@@ -802,6 +875,28 @@ class Villager implements Target {
     const lit = this.onDuty && !this.sheltered && !this.operating;
     // El halo lo pinta `NightSky` a partir de `torchLit`.
     this.torch.setVisible(lit).setPosition(this.sprite.x, this.sprite.y);
+  }
+
+  /** La herramienta sube despacio y cae de golpe, girando desde la mano. */
+  private updateTool(): void {
+    const shown = this.state === 'working' && this.toolFrame !== null && !this.onDuty && this.visible;
+    if (!shown) {
+      this.tool?.setVisible(false);
+      return;
+    }
+    this.tool ??= this.sprite.scene.add.image(0, 0, 'herramientas', TOOL.azada).setOrigin(0.5, 15 / 16).setScale(TOOL_SCALE);
+    // Mirando a la izquierda se espeja. De espaldas va detrás de la persona.
+    const side = this.facing === FACE.left ? -1 : 1;
+    const beat = (this.workLeft * SWING.perSecond) % 1;
+    // El reloj corre para atrás: de 1 a 0.35 levanta y de ahí a 0 pega.
+    const lift = beat > 0.35 ? (1 - beat) / 0.65 : beat / 0.35;
+    this.tool
+      .setVisible(true)
+      .setFrame(this.toolFrame!)
+      .setFlipX(side < 0)
+      .setDepth(this.facing === FACE.up ? 5.9 : 6.1)
+      .setPosition(this.sprite.x + side * 4, this.sprite.y + 4)
+      .setAngle(side * (SWING.to + (SWING.from - SWING.to) * lift));
   }
 
   private startWalking(path: number[], intent: Intent): void {
@@ -833,6 +928,7 @@ class Villager implements Target {
         }
         this.state = 'working';
         this.workLeft = context.jobs.durationOf(this.job);
+        this.toolFrame = context.toolFor(this.job);
         return;
       case 'shelter':
         this.enterShelter(context);
@@ -884,9 +980,12 @@ export class VillagerManager {
   private chosenGuards: number | null = null;
   /** Próximo `id` de aldeano. Nunca se reusa, ni después de una muerte. */
   private nextId = 1;
+  /** Lo que aprendió la aldea: lo comparten todos. */
+  private readonly bonus: Bonus;
 
-  constructor(scene: Phaser.Scene) {
+  constructor(scene: Phaser.Scene, bonus: Bonus) {
     this.scene = scene;
+    this.bonus = bonus;
   }
 
   get count(): number {
@@ -905,7 +1004,7 @@ export class VillagerManager {
 
   /** Suma un aldeano y devuelve su `id`. */
   spawn(tile: number, pace = 1): number {
-    const villager = new Villager(this.scene, tile, this.nextId++, pace);
+    const villager = new Villager(this.scene, tile, this.nextId++, this.bonus, pace);
     this.villagers.push(villager);
     this.applyGuards();
     return villager.id;
@@ -932,7 +1031,7 @@ export class VillagerManager {
   ): void {
     this.nextId = nextId;
     for (const save of saves) {
-      const villager = new Villager(this.scene, save.tile, save.id, save.pace ?? 1);
+      const villager = new Villager(this.scene, save.tile, save.id, this.bonus, save.pace ?? 1);
       villager.restore(save, context);
       this.villagers.push(villager);
     }
@@ -994,6 +1093,11 @@ export class VillagerManager {
   /** Al borrar un área, los que estaban trabajando ahí sueltan lo que tenían. */
   abandonJobsIn(tiles: ReadonlySet<number>): void {
     for (const villager of this.villagers) villager.abandonJobIn(tiles);
+  }
+
+  /** Subió la vida máxima: la de cada uno sube en la misma proporción. */
+  toughen(factor: number): void {
+    for (const villager of this.villagers) villager.toughen(factor);
   }
 
   /** Cuántos están convalecientes y no pueden trabajar. */

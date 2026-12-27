@@ -101,6 +101,17 @@ export class Tileset {
     return found;
   }
 
+  /** Cambia el dibujo de un frame por otro de 16x16: todos los tiles que lo usan cambian juntos. */
+  paint(sheet: string, frame: number, source: CanvasImageSource): void {
+    const slot = this.at(sheet, frame);
+    const dx = (slot % COLUMNS) * TILE;
+    const dy = Math.floor(slot / COLUMNS) * TILE;
+    const ctx = this.canvas.getContext();
+    ctx.clearRect(dx, dy, TILE, TILE);
+    ctx.drawImage(source, 0, 0, TILE, TILE, dx, dy, TILE, TILE);
+    this.canvas.refresh();
+  }
+
   /**
    * Repinta el slot de un frame con otro frame del mismo sheet.
    *

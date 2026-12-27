@@ -420,10 +420,14 @@ export class UiButton extends Phaser.GameObjects.Container {
   /** Lo mismo que un click: lo usan los atajos de teclado. */
   press(): void {
     if (!this.visible) return;
-    soundFor(this.scene)?.play(this.disabled ? 'error' : 'click');
-    // Se hunde un píxel y vuelve: el click se siente aunque no cambie nada.
-    this.scene.tweens.add({ targets: this.bg, y: { from: 1, to: 0 }, duration: 90 });
+    this.nudge();
     this.options.onClick();
+  }
+
+  /** Suena y se hunde un píxel: el click se siente aunque no cambie nada. */
+  nudge(): void {
+    soundFor(this.scene)?.play(this.disabled ? 'error' : 'click');
+    this.scene.tweens.add({ targets: this.bg, y: { from: 1, to: 0 }, duration: 90 });
   }
 
   setIcon(frame: number): this {

@@ -984,6 +984,488 @@
       "nineSlice": 4,
       "notes": "Key cap inside the tooltip, to the right of the name, with the shortcut letter at 6 px in #2b2320.",
       "uiScale": 2
+    },
+    "terrain-arado-surcos.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 1,
+      "rows": 1,
+      "transparent": false,
+      "notes": "Surcos derechos: plowed soil, same 4-row furrows as terrain-arado but even, with darker damp furrows. Tiles on all four sides."
+    },
+    "trigo-elegido.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 3,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "sembrado",
+        "creciendo",
+        "maduro"
+      ],
+      "notes": "Semilla elegida: plants only, drawn over the soil tile; same 4 px row rhythm as crop-wheat, so it tiles with itself and the soil shows between rows."
+    },
+    "herramientas.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 4,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "azada",
+        "hoz",
+        "hacha",
+        "pico"
+      ],
+      "pivot": [
+        8,
+        15
+      ],
+      "notes": "Upright, handle down on the pivot (8,15), head up facing right. No shadow, no side light: rotate around the pivot and mirror."
+    },
+    "guardia-capas.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 4,
+      "rows": 12,
+      "transparent": true,
+      "frames": [
+        "espada-down-0",
+        "espada-down-1",
+        "espada-down-2",
+        "espada-down-3",
+        "espada-up-0",
+        "espada-up-1",
+        "espada-up-2",
+        "espada-up-3",
+        "espada-left-0",
+        "espada-left-1",
+        "espada-left-2",
+        "espada-left-3",
+        "espada-right-0",
+        "espada-right-1",
+        "espada-right-2",
+        "espada-right-3",
+        "escudo-down-0",
+        "escudo-down-1",
+        "escudo-down-2",
+        "escudo-down-3",
+        "escudo-up-0",
+        "escudo-up-1",
+        "escudo-up-2",
+        "escudo-up-3",
+        "escudo-left-0",
+        "escudo-left-1",
+        "escudo-left-2",
+        "escudo-left-3",
+        "escudo-right-0",
+        "escudo-right-1",
+        "escudo-right-2",
+        "escudo-right-3",
+        "honda-down-0",
+        "honda-down-1",
+        "honda-down-2",
+        "honda-down-3",
+        "honda-up-0",
+        "honda-up-1",
+        "honda-up-2",
+        "honda-up-3",
+        "honda-left-0",
+        "honda-left-1",
+        "honda-left-2",
+        "honda-left-3",
+        "honda-right-0",
+        "honda-right-1",
+        "honda-right-2",
+        "honda-right-3"
+      ],
+      "blocks": {
+        "espada": [
+          0,
+          3
+        ],
+        "escudo": [
+          4,
+          7
+        ],
+        "honda": [
+          8,
+          11
+        ]
+      },
+      "notes": "Layers over unit-guard.png, frame for frame (rows down, up, left, right; columns the 4 steps, with the 1 px bob). The sword covers the old sword, the shield covers the old shield, and the three never overlap. Nothing important in columns 10-14, rows 2-13 (torch)."
+    },
+    "aldeano-capas.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 4,
+      "rows": 8,
+      "transparent": true,
+      "frames": [
+        "botas-down-0",
+        "botas-down-1",
+        "botas-down-2",
+        "botas-down-3",
+        "botas-up-0",
+        "botas-up-1",
+        "botas-up-2",
+        "botas-up-3",
+        "botas-left-0",
+        "botas-left-1",
+        "botas-left-2",
+        "botas-left-3",
+        "botas-right-0",
+        "botas-right-1",
+        "botas-right-2",
+        "botas-right-3",
+        "pluma-down-0",
+        "pluma-down-1",
+        "pluma-down-2",
+        "pluma-down-3",
+        "pluma-up-0",
+        "pluma-up-1",
+        "pluma-up-2",
+        "pluma-up-3",
+        "pluma-left-0",
+        "pluma-left-1",
+        "pluma-left-2",
+        "pluma-left-3",
+        "pluma-right-0",
+        "pluma-right-1",
+        "pluma-right-2",
+        "pluma-right-3"
+      ],
+      "blocks": {
+        "botas": [
+          0,
+          3
+        ],
+        "pluma": [
+          4,
+          7
+        ]
+      },
+      "notes": "Layers over unit-villager.png, frame for frame: light leather boots (2 px tall) and a green feather in the hat band."
+    },
+    "virote-hierro.png": {
+      "frameW": 12,
+      "frameH": 5,
+      "cols": 1,
+      "rows": 1,
+      "transparent": true,
+      "tip": [
+        11,
+        2
+      ],
+      "notes": "Points right, tip on the right edge, centred vertically. No shadow: the game rotates it."
+    },
+    "piedra-honda.png": {
+      "frameW": 6,
+      "frameH": 6,
+      "cols": 1,
+      "rows": 1,
+      "transparent": true,
+      "notes": "Sling stone in flight, round and light. No shadow."
+    },
+    "torreta-capas.png": {
+      "frameW": 32,
+      "frameH": 32,
+      "cols": 3,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "piedra",
+        "aljaba",
+        "mira"
+      ],
+      "notes": "Layers over building-turret.png and building-turret-lit.png. piedra: rows 21-28, the loophole (13-18, 21-25) left free. aljaba: 19-27, 5-14. mira: 12-18, 8-19. The brazier (3-11, 0-13) stays free."
+    },
+    "cabana-capas.png": {
+      "frameW": 48,
+      "frameH": 48,
+      "cols": 2,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "vigas",
+        "escudos"
+      ],
+      "notes": "Layers over building-cabin.png. vigas: beams across the thatch (rows 14-25) and posts at the front corners (3-5 and 40-42, rows 26-37). escudos: on the front wall, rows 28-34, clear of windows, door, chimney and flag."
+    },
+    "saberes-objetos.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 8,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "gavillas",
+        "bolsa-semillas",
+        "piedra-afilar",
+        "tocon-hacha",
+        "cartel-sendas",
+        "botas-secando",
+        "pila-piedras",
+        "blanco"
+      ],
+      "notes": "Loose objects on the ground, with their own contact shadow (opaque) down-right."
+    },
+    "saberes-grandes.png": {
+      "frameW": 32,
+      "frameH": 32,
+      "cols": 4,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "era",
+        "puesto-feria",
+        "carro-lena",
+        "tendedero-vendas"
+      ],
+      "notes": "2x2-tile objects, with contact shadow down-right."
+    },
+    "olla-comun.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 4,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "olla-0",
+        "olla-1",
+        "olla-2",
+        "olla-3"
+      ],
+      "fps": 6,
+      "loop": true,
+      "fireCentre": [
+        8,
+        13
+      ],
+      "notes": "Communal pot on a small fire. The pot does not move; the flame flickers and steam rises. Night light centred on pixel (8, 13) of each frame."
+    },
+    "saberes-iconos.png": {
+      "frameW": 24,
+      "frameH": 24,
+      "cols": 6,
+      "rows": 4,
+      "transparent": true,
+      "frames": [
+        "surcos-derechos",
+        "hoz-afilada",
+        "semilla-elegida",
+        "buena-trilla",
+        "dia-de-feria",
+        "olla-comun",
+        "buen-filo",
+        "virotes-de-hierro",
+        "escudos",
+        "mira-larga",
+        "vendas",
+        "hondas",
+        "buenas-hachas",
+        "baqueanos",
+        "lena-vendida",
+        "buen-paso",
+        "vigas-nuevas",
+        "piedra-labrada",
+        "emblema-tierra",
+        "emblema-guardia",
+        "emblema-monte",
+        "por-descubrir",
+        "vacio-1",
+        "vacio-2"
+      ],
+      "notes": "One icon per upgrade, in pairs: columns 0-1, 2-3 and 4-5 of each row. Row 4: the three emblems, the unknown, two empty frames."
+    },
+    "ui-saber.png": {
+      "frameW": 32,
+      "frameH": 32,
+      "cols": 4,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "aprendida",
+        "en-camino",
+        "elegida",
+        "por-descubrir"
+      ],
+      "iconArea": [
+        4,
+        4,
+        24,
+        24
+      ],
+      "notes": "Frame of each upgrade, family of ui-orden; the 24x24 centre is flat for the icon."
+    },
+    "ui-pestana.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 2,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "adelante",
+        "atras"
+      ],
+      "nineSlice": 4,
+      "notes": "Book tab. The front one is open at the bottom so it runs into the panel; the back one is darker and closed. Text by the game."
+    },
+    "deco-casa.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 8,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "balde",
+        "barril",
+        "banco",
+        "macetas",
+        "mesita",
+        "gallinero",
+        "farol-de-pie",
+        "gato"
+      ],
+      "notes": "Details around the cabin, one per free tile next to the zone. Order matters: the first frame appears with the small village, the last with the big one. Own contact shadow (opaque) down-right inside the frame; no ground of their own.",
+      "lights": [
+        {
+          "frame": "farol-de-pie",
+          "flameCentre": [
+            7,
+            5
+          ],
+          "sheetPixel": [
+            103,
+            5
+          ]
+        }
+      ]
+    },
+    "deco-campo.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 8,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "canasto",
+        "regadera",
+        "paja-horquilla",
+        "cerco",
+        "carretilla",
+        "espantapajaros",
+        "girasoles",
+        "colmena"
+      ],
+      "notes": "Details at the edge of the fields, one per free tile next to the zone. Order matters: the first frame appears with the small village, the last with the big one. Own contact shadow (opaque) down-right inside the frame; no ground of their own. cerco runs edge to edge and joins with copies placed side by side.",
+      "tileable": {
+        "cerco": "horizontal"
+      }
+    },
+    "deco-camino.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 8,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "piedritas",
+        "flores-silvestres",
+        "mojon",
+        "tronco",
+        "rueda",
+        "poste-cinta",
+        "farol-de-camino",
+        "altarcito"
+      ],
+      "notes": "Details beside the roads, one per free tile next to the zone. Order matters: the first frame appears with the small village, the last with the big one. Own contact shadow (opaque) down-right inside the frame; no ground of their own.",
+      "lights": [
+        {
+          "frame": "farol-de-camino",
+          "flameCentre": [
+            7,
+            6
+          ],
+          "sheetPixel": [
+            103,
+            6
+          ]
+        }
+      ]
+    },
+    "deco-torre.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 8,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "cajon",
+        "barrilito",
+        "bolsas-arena",
+        "lanzas-caballete",
+        "estacas",
+        "escudo-viejo",
+        "tambor",
+        "farolito"
+      ],
+      "notes": "Details at the foot of the turrets, one per free tile next to the zone. Order matters: the first frame appears with the small village, the last with the big one. Own contact shadow (opaque) down-right inside the frame; no ground of their own.",
+      "lights": [
+        {
+          "frame": "farolito",
+          "flameCentre": [
+            9,
+            6
+          ],
+          "sheetPixel": [
+            121,
+            6
+          ]
+        }
+      ]
+    },
+    "cabana-adornos.png": {
+      "frameW": 48,
+      "frameH": 48,
+      "cols": 2,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "flores",
+        "banderines"
+      ],
+      "notes": "Layers over building-cabin.png; they stack with cabana-capas.png without sharing a pixel. flores: boxes under both windows (rows 32-34) and a short vine in the right corner of the wall. banderines: bunting along the eave (rows 26-28), between the corner posts; only the rope crosses above the door. No shadow."
+    },
+    "torreta-adornos.png": {
+      "frameW": 32,
+      "frameH": 32,
+      "cols": 2,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "pano",
+        "banderin"
+      ],
+      "notes": "Layers over building-turret.png and building-turret-lit.png; they stack with torreta-capas.png without sharing a pixel. pano: blue cloth with gold emblem, cols 2-10, rows 15-20. banderin: red pennant, cols 20-27, rows 15-19. No shadow."
+    },
+    "gallina.png": {
+      "frameW": 16,
+      "frameH": 16,
+      "cols": 4,
+      "rows": 1,
+      "transparent": true,
+      "frames": [
+        "quieta",
+        "picotea",
+        "paso-1",
+        "paso-2"
+      ],
+      "facing": "right",
+      "mirrorForLeft": true,
+      "feetRow": 14,
+      "notes": "White hen with red comb, 8-9 px tall, feet on row 14 in all four frames. Mirror it for the other side; its small shadow is centred under the body, so mirroring keeps it right."
     }
   },
   "notes": [

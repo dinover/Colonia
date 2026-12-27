@@ -16,6 +16,7 @@ import {
   VILLAGER,
   type Difficulty,
 } from '../config';
+import type { Bonus } from './knowledge';
 
 export type Phase = 'dia' | 'noche';
 
@@ -65,6 +66,7 @@ export class Colony {
   day = 1;
   phase: Phase = 'dia';
   readonly difficulty: Difficulty;
+  private readonly bonus: Bonus;
 
   /** Segundos transcurridos de la fase actual. */
   private phaseElapsed = 0;
@@ -75,8 +77,9 @@ export class Colony {
   /** Comida cosechada el día anterior completo. */
   private harvestedYesterday = 0;
 
-  constructor(difficulty: Difficulty = 'normal') {
+  constructor(difficulty: Difficulty, bonus: Bonus) {
     this.difficulty = difficulty;
+    this.bonus = bonus;
     this.money = STARTING_MONEY;
     this.food = STARTING_FOOD[difficulty];
   }
@@ -104,6 +107,11 @@ export class Colony {
     if (!this.canBuyVillager()) return false;
     this.money -= VILLAGER.cost;
     return true;
+  }
+
+  /** Lo que come esa cantidad de gente en un día. */
+  private appetiteOf(population: number): number {
+    return population * FOOD.perVillagerPerDay * this.bonus.appetite;
   }
 
   toSave(): ColonySave {
@@ -145,7 +153,7 @@ export class Colony {
    */
   foodReport(population: number): FoodReport {
     const production = Math.max(this.harvestedYesterday, this.harvestedToday);
-    const consumption = population * FOOD.perVillagerPerDay;
+    const consumption = this.appetiteOf(population);
     const days = consumption > 0 ? (this.food + production) / consumption : Infinity;
 
     let status: FoodStatus = 'bien';
@@ -176,7 +184,7 @@ export class Colony {
     // La noche cierra el día: recién ahí come la aldea y cambia el contador.
     this.phase = 'dia';
     this.day++;
-    this.food = Math.max(0, this.food - hooks.population() * FOOD.perVillagerPerDay);
+    this.food = Math.max(0, this.food - this.appetiteOf(hooks.population()));
     this.harvestedYesterday = this.harvestedToday;
     this.harvestedToday = 0;
     hooks.onNewDay(this.day);

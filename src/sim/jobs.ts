@@ -12,6 +12,7 @@
 import { CROP, JOB_PRIORITY, PROP_STATS, VILLAGER } from '../config';
 import type { CropField } from '../world/crops';
 import { PROP, type World } from '../world/worldgen';
+import type { Bonus } from './knowledge';
 import { tileX, tileY, type Area } from '../world/areas';
 
 export type JobKind = 'clear' | 'till' | 'plant' | 'harvest';
@@ -37,6 +38,7 @@ const propKindOf = (prop: number): 'weed' | 'tree' | 'rock' | null => {
 export class JobBoard {
   private readonly world: World;
   private readonly crops: CropField;
+  private readonly bonus: Bonus;
 
   /** Tile -> trabajo que pide, mientras nadie lo haya tomado. */
   private readonly pending = new Map<number, JobKind>();
@@ -47,9 +49,10 @@ export class JobBoard {
   /** Prioridad de cada trabajo, la que elige el jugador. */
   private readonly priority: Record<JobKind, number> = { ...JOB_PRIORITY };
 
-  constructor(world: World, crops: CropField) {
+  constructor(world: World, crops: CropField, bonus: Bonus) {
     this.world = world;
     this.crops = crops;
+    this.bonus = bonus;
   }
 
   get pendingCount(): number {
@@ -167,14 +170,14 @@ export class JobBoard {
     switch (job.kind) {
       case 'clear': {
         const kind = propKindOf(this.world.prop[job.tile]);
-        return kind ? PROP_STATS[kind].clearSeconds : 0;
+        return kind ? PROP_STATS[kind].clearSeconds / this.bonus.clearSpeed : 0;
       }
       case 'till':
-        return VILLAGER.tillSeconds;
+        return VILLAGER.tillSeconds / this.bonus.sowSpeed;
       case 'plant':
-        return VILLAGER.plantSeconds;
+        return VILLAGER.plantSeconds / this.bonus.sowSpeed;
       case 'harvest':
-        return VILLAGER.harvestSeconds;
+        return VILLAGER.harvestSeconds / this.bonus.harvestSpeed;
     }
   }
 
@@ -182,6 +185,6 @@ export class JobBoard {
   rewardOf(job: Job): number {
     if (job.kind !== 'clear') return 0;
     const kind = propKindOf(this.world.prop[job.tile]);
-    return kind ? PROP_STATS[kind].money : 0;
+    return kind ? PROP_STATS[kind].money * this.bonus.propMoney : 0;
   }
 }

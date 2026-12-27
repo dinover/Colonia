@@ -5,6 +5,7 @@ import { JOB_KINDS, PRIORITY_LEVELS, type JobKind } from '../sim/jobs';
 import type { LogEntry, PersonCard } from '../sim/social';
 import { soundFor } from '../audio/sound';
 import { arrangeBar, BAR, BarBody, barWidth, SkyClock, T, tallTexture, type Slot } from '../ui/bar';
+import { Book, BOOK, type KnowledgeView, type Page } from '../ui/book';
 import { HelpTip, type TipPlace } from '../ui/help';
 import { BIG, bigIcon, COLOR, fitText, ICON, iconImage, Panel, SMALL, smallIcon, textStyle, UiButton, type Tip } from '../ui/kit';
 
@@ -20,7 +21,8 @@ import { BIG, bigIcon, COLOR, fitText, ICON, iconImage, Panel, SMALL, smallIcon,
  * tengo, lo que hago y lo que se viene. Cada pieza es un dibujo con su número
  * abajo, sin rótulos: las palabras están en los carteles de `ui/help.ts`. Lo
  * que se aprieta va en una placa de madera; lo que solo informa, apoyado en la
- * barra. Las prioridades y el registro son cajones que suben desde su botón.
+ * barra. Las prioridades y el libro de la aldea (`ui/book.ts`) son cajones que
+ * suben desde su botón.
  */
 
 /** Cuánto queda en pantalla un mensaje de `flash`, en milisegundos. */
@@ -33,7 +35,6 @@ const STEP = T(16);
 /** Cajón de prioridades: ícono, tres niveles y cuántos esperan. */
 const PRIORITIES = { width: 276, pad: 14, row: 42, button: 28, buttonsLeft: 76, pitch: 40 };
 const PRIORITIES_BODY = PRIORITIES.row * JOB_KINDS.length + PRIORITIES.pad * 2;
-const LOG = { width: 460, pad: 22 };
 const CARD = { width: 380, pad: 22 };
 
 const JOB_LOOK: Record<JobKind, { icon: number; name: string; text: string }> = {
@@ -138,14 +139,18 @@ export class UiScene extends Phaser.Scene {
 
   private muteButton!: UiButton;
 
-  private logToggle!: UiButton;
-  private logDrawer!: Phaser.GameObjects.Container;
-  private logPanel!: Panel;
-  private logText!: Phaser.GameObjects.Text;
-  private logZone!: Phaser.GameObjects.Zone;
-  private logOpen = false;
-  /** El lacre que avisa que hay entradas que el jugador no vio. */
-  private logMark!: Phaser.GameObjects.Image;
+  private bookToggle!: UiButton;
+  private book!: Book;
+  private bookOpen = false;
+  /** Páginas con algo que el jugador no vio. */
+  private readonly unread = new Set<Page>();
+  /** El lacre que avisa que hay algo sin ver en el libro. */
+  private bookMark!: Phaser.GameObjects.Image;
+  /** Avance de la rama que esté más cerca, debajo del botón. */
+  private bookBar!: Phaser.GameObjects.Graphics;
+  private bookBarFrame!: Phaser.GameObjects.Image;
+  /** Lo que muestra el libro, para rehacerlo solo si cambió. */
+  private shownKnowledge = '';
 
   private card!: Phaser.GameObjects.Container;
   private cardPanel!: Panel;
@@ -163,6 +168,8 @@ export class UiScene extends Phaser.Scene {
   private fieldButton!: UiButton;
   private roadButton!: UiButton;
   private turretButton!: UiButton;
+  /** Puede bajar durante la partida: la manda `GameScene`. */
+  private turretCost = TURRET.cost;
   private deleteButton!: UiButton;
   private buyButton!: UiButton;
 
@@ -190,7 +197,7 @@ export class UiScene extends Phaser.Scene {
     this.buildNight();
     this.buildSide();
     this.buildPriorities();
-    this.buildLog();
+    this.buildBook();
     this.buildMessages();
     this.buildBanner();
     this.buildCard();
@@ -380,15 +387,21 @@ export class UiScene extends Phaser.Scene {
     this.priorityToggle = priorities.button;
     this.pendingText = this.numberText(priorities.node);
 
-    const log = this.plate(
+    const book = this.plate(
       this.orders,
       BIG.registro,
-      () => this.setLogOpen(!this.logOpen),
-      () => (this.logOpen ? null : { title: 'Registro', text: 'Lo que fue pasando en la aldea.', keys: ['L'] }),
+      () => (this.bookOpen ? this.setBookOpen(false) : this.openBook(this.unread.has('saberes') ? 'saberes' : this.book.page)),
+      () => (this.bookOpen ? null : {
+        title: 'Libro de la aldea',
+        text: 'Lo que aprenden solos, y lo que fue pasando.',
+        keys: ['S', 'L'],
+      }),
     );
-    this.logToggle = log.button;
-    this.logMark = this.add.image(T(13), BAR.iconY - T(14), 'ui-marcas', 2).setScale(T(1)).setVisible(false);
-    log.node.add(this.logMark);
+    this.bookToggle = book.button;
+    this.bookBar = this.add.graphics();
+    this.bookBarFrame = this.add.image(0, BAR.numberY + T(4), 'ui-vida').setScale(T(1));
+    this.bookMark = this.add.image(T(13), BAR.iconY - T(14), 'ui-marcas', 2).setScale(T(1)).setVisible(false);
+    book.node.add([this.bookBar, this.bookBarFrame, this.bookMark]);
   }
 
   /** Lo que se viene: el cielo, cómo está la aldea, la cabaña y los guardias. */
@@ -524,7 +537,7 @@ export class UiScene extends Phaser.Scene {
   /** Abre o cierra un cajón. Uno solo a la vez: los dos suben del mismo lugar y se pisarían. */
   private setPrioritiesOpen(open: boolean): void {
     this.prioritiesOpen = open;
-    if (open && this.logOpen) this.setLogOpen(false);
+    if (open && this.bookOpen) this.setBookOpen(false);
     if (!open && this.priorityDrawer.visible) this.registry.set('uiHover', false);
     this.priorityDrawer.setVisible(open);
     this.help.leave();
@@ -551,44 +564,74 @@ export class UiScene extends Phaser.Scene {
     zone.input?.hitArea.setSize(w, h);
   }
 
-  /**
-   * Registro de la aldea: lo que fue pasando, de lo más nuevo a lo más viejo.
-   * Arranca cerrado, como las prioridades; un lacre en el botón avisa si hay algo nuevo.
-   */
-  private buildLog(): void {
-    const { width } = LOG;
-    this.logDrawer = this.add.container(0, 0);
-    this.logZone = this.add.zone(0, 0, width, 40);
-    this.blockPointer(this.logZone);
-    this.logPanel = new Panel(this, width / 2, 20, width, 40);
-    this.logText = this.add.text(LOG.pad, LOG.pad, '', textStyle(12, { wordWrap: { width: width - LOG.pad * 2 }, lineSpacing: 10 }));
-    this.logDrawer.add([this.logZone, this.logPanel, this.logText]);
-    this.setLog([]);
-    this.setLogOpen(false);
+  /** El libro de la aldea. Arranca cerrado; un lacre en el botón avisa si hay algo nuevo. */
+  private buildBook(): void {
+    this.book = new Book(this, {
+      hover: (over) => this.registry.set('uiHover', over),
+      help: (tip, place) => this.help.enter({ tip, place }),
+      leaveHelp: () => this.help.leave(),
+      prefer: (branch, id) => this.events.emit('preferir-saber', branch, id),
+      click: () => soundFor(this)?.play('click'),
+      turnTo: (page) => this.openBook(page),
+    });
+    this.book.setLog([]);
+    this.setBookOpen(false);
   }
 
-  private setLogOpen(open: boolean): void {
-    this.logOpen = open;
-    if (open) {
-      this.logMark.setVisible(false);
-      if (this.prioritiesOpen) this.setPrioritiesOpen(false);
-    } else if (this.logDrawer.visible) this.registry.set('uiHover', false);
-    this.logDrawer.setVisible(open);
+  private setBookOpen(open: boolean): void {
+    this.bookOpen = open;
+    if (open && this.prioritiesOpen) this.setPrioritiesOpen(false);
+    if (!open && this.book.visible) this.registry.set('uiHover', false);
+    this.book.setVisible(open);
     this.help.leave();
     this.placeDrawers();
   }
 
+  private openBook(page: Page): void {
+    this.book.turn(page);
+    this.setUnread(page, false);
+    this.setBookOpen(true);
+  }
+
+  /** Las teclas van a su página; si ya estaba a la vista, cierran el libro. */
+  private toggleBook(page: Page): void {
+    this.bookToggle.nudge();
+    if (this.bookOpen && this.book.page === page) this.setBookOpen(false);
+    else this.openBook(page);
+  }
+
+  private setUnread(page: Page, on: boolean): void {
+    if (on) this.unread.add(page);
+    else this.unread.delete(page);
+    this.book.setMark(page, on);
+    this.bookMark.setVisible(this.unread.size > 0);
+  }
+
+  /** Marca una página con algo nuevo, salvo que ya se esté leyendo. */
+  notice(page: Page): void {
+    if (!this.bookOpen || this.book.page !== page) this.setUnread(page, true);
+  }
+
   /** Las últimas entradas del registro, de la más nueva a la más vieja. */
   setLog(entries: LogEntry[]): void {
-    const text = entries.length > 0
-      ? entries.map((entry) => `día ${entry.day} · ${entry.text}`).join('\n')
-      : 'Todavía no pasó nada que contar.';
-    this.logText.setText(text);
-    const h = Math.ceil(this.logText.height) + LOG.pad * 2;
-    this.logPanel.resize(LOG.width, h).setPosition(LOG.width / 2, h / 2);
-    this.resizeZone(this.logZone, LOG.width, h);
-    if (!this.logOpen && entries.length > 0) this.logMark.setVisible(true);
-    this.placeDrawers();
+    this.book.setLog(entries);
+    if (entries.length > 0) this.notice('registro');
+  }
+
+  /** Lo que saben y lo que están aprendiendo. */
+  setKnowledge(view: KnowledgeView): void {
+    const signature = JSON.stringify(view);
+    if (signature === this.shownKnowledge) return;
+    this.shownKnowledge = signature;
+    this.book.setKnowledge(view);
+
+    // La misma pieza que la vida de la cabaña: `ui-vida` tiene 30x4 de hueco.
+    const open = Object.values(view.branches).flatMap(({ progress }) => (progress === null ? [] : [progress]));
+    this.bookBar.clear().setVisible(open.length > 0);
+    this.bookBarFrame.setVisible(open.length > 0);
+    const top = BAR.numberY + T(2);
+    this.bookBar.fillStyle(0x1d1613, 1).fillRect(-T(15), top, T(30), T(4));
+    this.bookBar.fillStyle(0xd9a83c, 1).fillRect(-T(15), top, T(Math.round(30 * Math.max(0, ...open))), T(4));
   }
 
   /**
@@ -596,7 +639,7 @@ export class UiScene extends Phaser.Scene {
    * y el aviso se acomodan solos en `dodgeHelp`.
    */
   private placeDrawers(): void {
-    if (!this.dock || !this.priorityDrawer || !this.logDrawer) return;
+    if (!this.dock || !this.priorityDrawer || !this.book) return;
     const { width } = this.scale;
     const top = this.dock.y - 10;
     const place = (drawer: Phaser.GameObjects.Container, tab: UiButton, w: number, h: number) => {
@@ -604,13 +647,16 @@ export class UiScene extends Phaser.Scene {
       drawer.setPosition(Math.round(Phaser.Math.Clamp(centre - w / 2, 10, width - w - 10)), Math.round(top - h));
     };
     place(this.priorityDrawer, this.priorityToggle, PRIORITIES.width, PRIORITIES_BODY);
-    place(this.logDrawer, this.logToggle, LOG.width, this.logPanel.panelHeight);
+    // En una ventana chica el libro se achica entero antes que salirse.
+    const scale = Math.min(1, (width - 20) / BOOK.width, (top - 10) / BOOK.height);
+    this.book.setScale(scale);
+    place(this.book, this.bookToggle, BOOK.width * scale, BOOK.height * scale);
   }
 
   /** El cajón abierto, y su ancho. */
   private openDrawer(): { drawer: Phaser.GameObjects.Container; width: number } | null {
     if (this.prioritiesOpen) return { drawer: this.priorityDrawer, width: PRIORITIES.width };
-    if (this.logOpen) return { drawer: this.logDrawer, width: LOG.width };
+    if (this.bookOpen) return { drawer: this.book, width: BOOK.width * this.book.scaleX };
     return null;
   }
 
@@ -789,7 +835,8 @@ export class UiScene extends Phaser.Scene {
     on('keydown-A', () => this.fieldButton.press());
     on('keydown-R', () => this.roadButton.press());
     on('keydown-P', () => this.priorityToggle.press());
-    on('keydown-L', () => this.logToggle.press());
+    on('keydown-S', () => this.toggleBook('saberes'));
+    on('keydown-L', () => this.toggleBook('registro'));
     on('keydown-T', () => this.turretButton.press());
     on('keydown-B', () => this.deleteButton.press());
     on('keydown-C', () => this.buyButton.press());
@@ -937,7 +984,12 @@ export class UiScene extends Phaser.Scene {
     this.setStat('population', stats.population);
     this.setStat('food', stats.food);
     this.population = stats.population;
-    this.turretButton.setDisabled(stats.money < TURRET.cost);
+    this.turretButton.setDisabled(stats.money < this.turretCost);
+  }
+
+  setTurretCost(cost: number): void {
+    this.turretCost = cost;
+    this.turretButton.setPrice(`$${cost}`);
   }
 
   /**

@@ -61,6 +61,7 @@ src/
   audio/sound.ts        efectos y música sintetizados con Web Audio, sin archivos
   ui/kit.ts             paleta, letras, Panel y UiButton comunes a las escenas
   ui/bar.ts             BarBody, reparto de lugares (Slot, arrangeBar) y SkyClock
+  ui/book.ts            Book: el libro de la aldea, pestañas Saberes y Registro
   ui/help.ts            HelpTip, los carteles de ayuda
   input/ShapeDrawer.ts  arrastre de rectángulo (campo) o L (camino), vista previa
   sim/jobs.ts           bolsa de trabajos derivada del estado de los tiles
@@ -71,6 +72,9 @@ src/
   sim/combat.ts         tipos y barra de vida comunes a los dos bandos
   sim/colony.ts         dinero, comida, ciclo día/noche, hambre, estado de la despensa
   sim/social.ts         vida de los aldeanos: recuerdos, relaciones, ánimo, registro
+  sim/knowledge.ts      saberes: lo que la aldea aprende sola y los multiplicadores que da
+  render/skins.ts       hojas de la aldea: la de base con las capas de lo aprendido encima
+  render/decor.ts       objetos de las mejoras, detalles por población y gallinas
   render/bubbles.ts     globitos con ícono sobre los aldeanos, dibujados por código
   save/savegame.ts      forma de la partida guardada, localStorage y compresión de la niebla
   scenes/               Boot (carga), Title, Game (mundo), Ui (HUD), End (cartel final)
@@ -423,6 +427,56 @@ plan y sus reglas están en `PLAN-VIDA-ALDEANOS.md`. Para no romperlo:
 - Para mirar historias desde la consola: `scene.society.of(id)` y
   `scene.society.card(id)`.
 
+### Saberes
+
+`sim/knowledge.ts` (`Knowledge`) es lo que la aldea aprende sola; el plan
+entero está en `PLAN-SABERES.md`. Están hechas las fases 1 a 4 (aprender, el
+libro, que se vea en el pueblo y la decoración); falta la 5, el balance.
+
+- **El resto del juego solo lee `knowledge.bonus`**, un objeto de multiplicadores
+  que arrancan en 1. Es siempre el mismo objeto: se pasa por referencia al crear
+  cada sistema. Un número mejorable se multiplica donde se lee; **nunca pisar
+  `config.ts` en vivo**.
+- Una mejora nueva es una fila en `KNOWLEDGE.skills`. Las velocidades dividen el
+  tiempo; el resto multiplica. Además le toca algo que se vea: una capa en
+  `render/skins.ts` o un objeto en `render/decor.ts`, y su ícono en el libro.
+- La que no es un número se pregunta con `knowledge.has(id)`. Hoy es solo
+  *Hondas*: el guardia tira piedras de lejos (`SLING`) mientras se acerca.
+- El jugador marca un lado con `prefer()`. Es una preferencia, no un pedido: la
+  mejora sale cuando se junta el saber, y si no marcó nada eligen ellos. Se borra
+  al descubrirse.
+- A los tres cuartos (`KNOWLEDGE.hintAt`) alguien "anda probando algo": es el
+  aviso para ir a elegir. El libro dice el avance en palabras, sin números.
+- Los aldeanos avisan por `VillagerContext.onPractice` y no por `onLife`: la vida
+  social se puede apagar y no toca el juego, y esto sí lo toca.
+- El camino hasta el trabajo cuenta como trabajo, y el monte vale el triple. Sin
+  eso la guardia, que suma la noche entera, se llevaba casi todo.
+- La vida máxima es `Villager.maxHp` y la de la cabaña `GameScene.cabinMaxHp`; el
+  precio de la torreta, `GameScene.turretCost`. No leer las constantes sueltas.
+- El que cayó esta noche se sabe por `fellTonight` y no por los días que le
+  faltan: con *Vendas* es uno solo.
+- Con `KNOWLEDGE.enabled` en false tiene que dar **exactamente** la partida de
+  antes. Para comprobarlo hay que apagar también la música: sortea notas en
+  tiempo real con el mismo `Math.random` que usan los enemigos. Hay que arrancar
+  desde el título con `Math.random` ya fijo y el loop frenado; aun así la
+  publicada contra sí misma varía un poco en las peleas. Lo que tiene que
+  coincidir siempre es la economía.
+
+#### Cómo se ve en el pueblo
+
+- **Las unidades y las construcciones usan las claves de `SKIN`**, no las hojas
+  de base: son copias que `Skins.refresh` vuelve a pintar al aprender algo. Pedir
+  `unit-villager` a mano deja a uno sin mejoras.
+- **`Decor` no toca la simulación**: no bloquea, no se guarda y no usa
+  `Math.random`. El lugar de cada detalle sale de la semilla y de la construcción
+  al lado de la que está. Toda construcción nueva tiene que llamar a
+  `decor.refresh()`, si no quedan detalles abajo de ella.
+- La decoración sale de `peakPopulation`, el máximo de gente que hubo, que sí se
+  guarda: si muere gente, lo que estaba queda. En el bot se llega a 48.
+- Un detalle que da luz va en `LIGHTS` de `decor.ts`. No larga brasas, a
+  propósito: cada luz con brasas sortea un `Math.random` por cuadro.
+- Las hojas de las tandas 9 y 10 no tienen respaldo dibujado por código.
+
 ### Pausa
 
 La pausa es `scene.pause('game')` desde el HUD, que sigue andando. ESC lo
@@ -554,8 +608,8 @@ elegida y el rojo del peligro.
   siga entrando en 1280 en una sola fila: hoy entra justo, no sobra nada.
 - La barra entera tiene una zona que prende `uiHover`: sin eso, un click en un
   hueco entre botones marcaría un campo debajo.
-- Prioridades y registro son cajones que suben arriba de su botón, uno a la
-  vez. La ayuda del modo se ve unos segundos al cambiarlo (`showHint`) y se va.
+- Las prioridades (un cajón) y el libro (`ui/book.ts`, teclas S y L) suben
+  arriba de su botón, uno a la vez. La ayuda del modo se ve unos segundos al cambiarlo (`showHint`) y se va.
 - La semilla ya no está en pantalla: se ve en el menú de pausa.
 
 ### Cómo se midió el balance

@@ -14,8 +14,12 @@ import Phaser from 'phaser';
 import { COMBAT, TILE, TURRET } from '../config';
 import { tileX, tileY } from '../world/areas';
 import { pixelDistance, tilesToPixels, type Target } from './combat';
+import type { Bonus } from './knowledge';
+import { SKIN } from '../render/skins';
 
 export interface TurretContext {
+  /** Lo que aprendió la aldea. */
+  bonus: Bonus;
   /** El enemigo más cercano dentro del alcance, o null. */
   nearestEnemy: (x: number, y: number, withinPixels: number) => Target | null;
   /** ¿Hay un guardia adentro operando la torreta de este puesto? */
@@ -57,7 +61,7 @@ class Turret {
     this.centreY = (tileY(origin) + TURRET.footprint / 2) * TILE;
 
     this.sprite = scene.add
-      .image(tileX(origin) * TILE, tileY(origin) * TILE, 'building-turret')
+      .image(tileX(origin) * TILE, tileY(origin) * TILE, SKIN.turret)
       .setOrigin(0, 0)
       .setDepth(5);
 
@@ -80,7 +84,7 @@ class Turret {
     // quedaría prendido con la torreta vacía mientras espera la recarga.
     const manned = this.manned(context);
     if (manned !== this.lit) {
-      this.sprite.setTexture(manned ? 'building-turret-lit' : 'building-turret');
+      this.sprite.setTexture(manned ? SKIN.turretLit : SKIN.turret);
     }
     this.lit = manned;
 
@@ -90,7 +94,7 @@ class Turret {
     const enemy = context.nearestEnemy(
       this.centreX,
       this.centreY,
-      tilesToPixels(TURRET.rangeTiles),
+      tilesToPixels(TURRET.rangeTiles * context.bonus.turretRange),
     );
     if (!enemy) return;
 
@@ -100,7 +104,7 @@ class Turret {
       this.centreX,
       this.centreY - TILE * 0.6,
       enemy,
-      COMBAT.enemyDamage * TURRET.damageMultiplier,
+      COMBAT.enemyDamage * TURRET.damageMultiplier * context.bonus.turretDamage,
     );
   }
 

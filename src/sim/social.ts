@@ -19,7 +19,7 @@ import { COMMENTS, SOCIAL, VILLAGER_NAMES } from '../config';
 import { hashSeed, Rng } from '../util/rng';
 import type { FoodStatus } from './colony';
 
-export type BubbleIcon = 'corazon' | 'nube' | 'rayo' | 'estrella' | 'pregunta';
+export type BubbleIcon = 'corazon' | 'nube' | 'rayo' | 'estrella' | 'pregunta' | 'idea';
 
 /** Decisiones del jugador que dan para un comentario. */
 export type Decision = keyof typeof COMMENTS;
@@ -44,7 +44,8 @@ type MemoryKind =
   | 'enemistad'
   | 'paces'
   | 'pareja'
-  | 'hijo';
+  | 'hijo'
+  | 'saber';
 
 interface Memory {
   day: number;
@@ -83,6 +84,7 @@ const MEMORY: Record<MemoryKind, { weight: number; mood: number }> = {
   paces: { weight: 4, mood: 6 },
   pareja: { weight: 9, mood: 20 },
   hijo: { weight: 9, mood: 20 },
+  saber: { weight: 8, mood: 15 },
 };
 
 interface Person {
@@ -372,6 +374,23 @@ export class Society {
     this.nightGuards = new Set();
     this.nightFighters = new Set();
     this.fieldWork = new Map();
+  }
+
+  /** La aldea aprendió algo: queda en el registro y en la memoria del que lo descubrió. */
+  learned(id: number | null, day: number, craft: string, text: string): void {
+    this.today = day;
+    const person = id === null ? undefined : this.people.get(id);
+    if (person) {
+      this.remember(person, 'saber', [], craft);
+      this.queueBubble(person.id, 'estrella');
+    }
+    this.write(`${person?.name ?? 'la aldea'} le encontró la vuelta a ${craft}: ${text}`);
+  }
+
+  /** Está por descubrir algo: le sale un globito cuando se lo vea. */
+  inspired(id: number, day: number): void {
+    this.today = day;
+    this.queueBubble(id, 'idea');
   }
 
   /**
@@ -870,6 +889,8 @@ export class Society {
         return `se juntó con ${w}`;
       case 'hijo':
         return `espera un hijo con ${w}`;
+      case 'saber':
+        return `le encontró la vuelta a ${m.note}`;
     }
   }
 }
