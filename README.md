@@ -132,7 +132,12 @@ solas**: necesitan un guardia adentro. El que la opera se mete en la torreta —
 deja de verse, la torreta se enciende y desde ahí solo dispara: no sale a pelear
 cuerpo a cuerpo y los enemigos tampoco pueden alcanzarlo. Los guardias cubren
 las torretas antes de salir a rondar, así que cada torreta que se levanta es un
-guardia menos patrullando: ahí está el intercambio.
+guardia menos patrullando: ahí está el intercambio. Al elegirle el lugar se ve
+hasta dónde llega.
+
+El enemigo que pasa al lado de una torreta la ataca, haya o no alguien adentro.
+Si la voltean se pierde, y el que la operaba sale a pelear. Si aguanta la noche, a
+la mañana está arreglada.
 
 Con el dinero se compran más aldeanos, que trabajan más rápido pero también
 comen más.
@@ -294,6 +299,7 @@ src/
   render/borders.ts     bordes irregulares donde se tocan dos biomas
   render/fx.ts          virotes, humo, temblor de cámara y partículas
   render/nightSky.ts    la oscuridad de la noche, recortada por las luces
+  render/rangeRing.ts   alcance de la torreta mientras se le elige lugar
   render/skins.ts       aldeanos y construcciones con las capas de lo aprendido
   render/decor.ts       objetos de las mejoras, detalles por población y gallinas
   render/bubbles.ts     globitos con ícono sobre los aldeanos

@@ -196,6 +196,17 @@ export const TURRET = {
   fireSeconds: 1.5,
   /** Lado del footprint, en tiles. Ver building-turret en el manifest. */
   footprint: 2,
+  /**
+   * Vida. Con alguien adentro le gana a uno o dos enemigos; tres juntos la
+   * dejan temblando y cuatro la voltean. Al amanecer la arreglan. TUNE
+   */
+  hp: 80,
+  /**
+   * Desde qué distancia de su centro la ve un enemigo y va a voltearla, en
+   * tiles. Es corta, como con los aldeanos: atacan la que tienen en el camino, no
+   * salen a buscarlas. Con 3 pasaban de largo con la torreta ya tirándoles. TUNE
+   */
+  sightTiles: 4,
 };
 
 /**

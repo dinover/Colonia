@@ -363,7 +363,7 @@ export class UiScene extends Phaser.Scene {
     this.turretButton = order(
       BIG.torreta,
       'poner-torreta',
-      () => ({ title: 'Torreta', text: 'Dispara de noche, con un guardia adentro.', keys: ['T'] }),
+      () => ({ title: 'Torreta', text: 'Dispara de noche, con un guardia adentro. Los enemigos que pasan al lado la atacan.', keys: ['T'] }),
       `$${TURRET.cost}`,
     );
     this.deleteButton = order(BIG.borrar, 'borrar', () => ({

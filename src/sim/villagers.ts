@@ -177,6 +177,8 @@ class Villager implements Target {
    * salen juntos al anochecer eligen la misma torreta vacía.
    */
   private post: number | null = null;
+  /** Le voltearon la torreta: va contra los que la rodeaban sin esperar a su escuadra. */
+  private ousted = false;
   /** Último tile pisado, para levantar niebla una vez por tile y no por frame. */
   private lastSeenTile = -1;
   /** Estuvo de guardia en algún momento de esta noche: mañana descansa. */
@@ -268,7 +270,10 @@ class Villager implements Target {
       context.onLife({ kind: 'turno', id: this.id });
     }
     // Terminó el turno (amaneció o lo desanotaron): la torreta queda para otro.
-    if (!onDuty) this.post = null;
+    if (!onDuty) {
+      this.post = null;
+      this.ousted = false;
+    }
     this.sprite.setTexture(onDuty ? SKIN.guard : SKIN.villager);
     this.sprite.setFrame(unitFrame(this.sprite, this.facing, 0));
   }
@@ -510,6 +515,7 @@ class Villager implements Target {
       this.retreating = true;
       // Si iba a una torreta, que la cubra otro.
       this.post = null;
+      this.ousted = false;
       this.stopWalking();
     }
     // Se va sin pelear: camina más rápido que ellos.
@@ -517,14 +523,18 @@ class Villager implements Target {
 
     // El que va a cubrir una torreta no se desvía a cazar: adentro pega el
     // triple y de más lejos. Solo se defiende si se le vienen encima.
-    const order = this.post === null ? context.squadOrder(this.id) : null;
+    // El que salió de una torreta caída pelea con los que tiene ahí mismo.
+    const alone = this.post !== null || this.ousted;
+    const order = alone ? null : context.squadOrder(this.id);
     const close = context.nearestEnemy(
       this.worldX,
       this.worldY,
-      tilesToPixels(this.post === null ? COMBAT.reachTiles : COMBAT.encounterTiles),
+      tilesToPixels(alone ? COMBAT.encounterTiles : COMBAT.reachTiles),
     );
     const foe = order?.target ?? close;
     if (!foe) {
+      // No queda ninguno cerca: vuelve con su escuadra.
+      this.ousted = false;
       // Cayó el que perseguía: que no siga caminando hasta donde estaba.
       if (this.intent === 'fight') this.stopWalking();
       return false;
@@ -587,6 +597,7 @@ class Villager implements Target {
     this.hp = 0;
     this.retreating = false;
     this.post = null;
+    this.ousted = false;
     if (this.job) {
       context.jobs.unclaim(this.job);
       this.job = null;
@@ -951,6 +962,17 @@ class Villager implements Target {
     this.bar.update(0, 0, 1);
   }
 
+  /** Voltearon la torreta que tenía reservada. Devuelve true si estaba adentro. */
+  loseTurret(): boolean {
+    const inside = this.operating;
+    this.post = null;
+    if (inside) {
+      this.leaveTurret();
+      this.ousted = true;
+    } else this.stopWalking();
+    return inside;
+  }
+
   private leaveTurret(): void {
     this.operating = false;
     this.sprite.setVisible(true);
@@ -1124,6 +1146,12 @@ export class VillagerManager {
   /** ¿Algún guardia reservó este puesto, esté yendo o ya adentro? */
   isPostTaken(post: number): boolean {
     return this.villagers.some((villager) => villager.turretPost === post);
+  }
+
+  /** Cayó la torreta de este puesto. Devuelve el id del que estaba adentro, o null. */
+  turretFell(post: number): number | null {
+    const villager = this.villagers.find((v) => v.turretPost === post);
+    return villager?.loseTurret() ? villager.id : null;
   }
 
   /**

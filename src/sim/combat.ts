@@ -7,7 +7,7 @@
  */
 
 import Phaser from 'phaser';
-import { TILE } from '../config';
+import { COMBAT, TILE } from '../config';
 
 /** Algo a lo que se le puede pegar. */
 export interface Target {
@@ -16,11 +16,18 @@ export interface Target {
   readonly worldY: number;
   /** Ya no cuenta como blanco: murió, se retiró o se curó adentro. */
   readonly gone: boolean;
+  /** Cuánto ocupa desde su centro, en tiles. Falta en las personas, que son un punto. */
+  readonly radius?: number;
   hurt(amount: number): void;
 }
 
 export const pixelDistance = (ax: number, ay: number, bx: number, by: number): number =>
   Math.hypot(ax - bx, ay - by);
+
+/** ¿Está a tiro de golpe? A una construcción se le pega en la pared, no en el centro. */
+export const withinReach = (x: number, y: number, target: Target): boolean =>
+  pixelDistance(x, y, target.worldX, target.worldY) <=
+  tilesToPixels(COMBAT.reachTiles + (target.radius ?? 0));
 
 /** Distancia en tiles convertida a píxeles, que es como se compara todo acá. */
 export const tilesToPixels = (tiles: number): number => tiles * TILE;
@@ -83,7 +90,10 @@ const HIT_FLASH_MS = 70;
  * Es lo que hace que un golpe se sienta, aunque el sprite no tenga animación
  * de daño. `tint` es el tinte de base al que vuelve, para el jefe.
  */
-export function flashHit(sprite: Phaser.GameObjects.Sprite, tint?: number): void {
+export function flashHit(
+  sprite: Phaser.GameObjects.Sprite | Phaser.GameObjects.Image,
+  tint?: number,
+): void {
   if (!sprite.active) return;
   sprite.setTintFill(0xffffff);
   sprite.scene.time.delayedCall(HIT_FLASH_MS, () => {

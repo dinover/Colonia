@@ -177,6 +177,14 @@ export class Effects {
     this.audio?.play('obra', x, y);
   }
 
+  /** Una construcción que se viene abajo. */
+  collapse(x: number, y: number): void {
+    this.smoke.explode(30, x, y);
+    this.embers.explode(14, x, y);
+    this.audio?.play('obra', x, y);
+    this.shake('fuerte');
+  }
+
   /** Chispas de algo nuevo que apareció en la aldea. Sin sonido: lo pone el aviso. */
   sparkle(x: number, y: number): void {
     this.embers.explode(16, x, y);

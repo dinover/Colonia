@@ -4,7 +4,10 @@
  * Pegan fuerte y de lejos, pero no disparan solas: necesitan un guardia parado
  * en su puesto. Eso es lo que las hace una decisión y no un botón de ganar —
  * cada torreta ocupa a alguien que si no estaría rondando, y el que la opera
- * queda parado en un lugar fijo, expuesto.
+ * queda atado a un lugar fijo.
+ *
+ * Los enemigos que pasan al lado la atacan. Si cae se pierde, y el que estaba
+ * adentro sale a pelear; si aguanta, a la mañana está arreglada.
  *
  * El disparo sale como virote (`TurretContext.fire`) y el daño se aplica al
  * llegar, no al soltarlo.
@@ -13,7 +16,7 @@
 import Phaser from 'phaser';
 import { COMBAT, TILE, TURRET } from '../config';
 import { tileX, tileY } from '../world/areas';
-import { pixelDistance, tilesToPixels, type Target } from './combat';
+import { flashHit, HealthBar, pixelDistance, tilesToPixels, type Target } from './combat';
 import type { Bonus } from './knowledge';
 import { SKIN } from '../render/skins';
 
@@ -29,7 +32,12 @@ export interface TurretContext {
    * soltarlo: así el golpe coincide con lo que se ve.
    */
   fire: (fromX: number, fromY: number, target: Target, damage: number) => void;
+  /** La voltearon. Ya no está en la lista: falta liberar el terreno y sacar al de adentro. */
+  onFallen: (origin: number, post: number) => void;
 }
+
+/** Lo que se guarda: origen, puesto y vida. La vida falta en partidas viejas: enteras. */
+export type TurretSave = [origin: number, post: number, hp?: number];
 
 /**
  * Dónde está el brasero en `building-turret-lit`, en píxeles desde la esquina
@@ -38,7 +46,7 @@ export interface TurretContext {
  */
 const BRAZIER = { x: 9, y: 6 };
 
-class Turret {
+class Turret implements Target {
   /** Tile superior izquierdo del footprint. */
   readonly origin: number;
   /** Tile desde donde se la opera. */
@@ -50,13 +58,18 @@ class Turret {
   private readonly brazierY: number;
   private readonly centreX: number;
   private readonly centreY: number;
+  readonly radius = TURRET.footprint / 2;
+  private readonly bar: HealthBar;
+  private hp: number;
   private fireIn = 0;
   /** Si en el último update tenía operador: es lo que dice si da luz de noche. */
   private lit = false;
 
-  constructor(scene: Phaser.Scene, origin: number, post: number) {
+  constructor(scene: Phaser.Scene, origin: number, post: number, hp: number = TURRET.hp) {
     this.origin = origin;
     this.post = post;
+    this.hp = hp;
+    this.bar = new HealthBar(scene, 7);
     this.centreX = (tileX(origin) + TURRET.footprint / 2) * TILE;
     this.centreY = (tileY(origin) + TURRET.footprint / 2) * TILE;
 
@@ -69,8 +82,35 @@ class Turret {
     this.brazierY = tileY(origin) * TILE + BRAZIER.y;
   }
 
+  get worldX(): number {
+    return this.centreX;
+  }
+
+  get worldY(): number {
+    return this.centreY;
+  }
+
+  get gone(): boolean {
+    return this.hp <= 0;
+  }
+
+  hurt(amount: number): void {
+    if (this.gone) return;
+    this.hp -= amount;
+    flashHit(this.sprite);
+  }
+
+  repair(): void {
+    this.hp = TURRET.hp;
+  }
+
+  toSave(): TurretSave {
+    return [this.origin, this.post, this.hp];
+  }
+
   destroy(): void {
     this.sprite.destroy();
+    this.bar.destroy();
   }
 
   /** ¿Tiene a alguien operándola en este momento? */
@@ -87,6 +127,7 @@ class Turret {
       this.sprite.setTexture(manned ? SKIN.turretLit : SKIN.turret);
     }
     this.lit = manned;
+    this.bar.update(this.centreX, this.centreY - TILE * 0.6, this.hp / TURRET.hp);
 
     this.fireIn -= delta;
     if (this.fireIn > 0 || !manned) return;
@@ -126,13 +167,31 @@ export class TurretManager {
     return this.turrets.length;
   }
 
-  build(origin: number, post: number): void {
-    this.turrets.push(new Turret(this.scene, origin, post));
+  build(origin: number, post: number, hp?: number): void {
+    this.turrets.push(new Turret(this.scene, origin, post, hp));
   }
 
-  /** Origen y puesto de cada torreta, para el guardado. */
-  toSave(): Array<[number, number]> {
-    return this.turrets.map((turret) => [turret.origin, turret.post]);
+  toSave(): TurretSave[] {
+    return this.turrets.map((turret) => turret.toSave());
+  }
+
+  /** Amaneció: las que aguantaron la noche quedan como nuevas. */
+  repair(): void {
+    for (const turret of this.turrets) turret.repair();
+  }
+
+  /** La torreta en pie más cercana a un punto, tenga o no a alguien adentro. */
+  nearest(x: number, y: number, withinPixels: number): Target | null {
+    let best: Turret | null = null;
+    let bestGap = withinPixels;
+    for (const turret of this.turrets) {
+      if (turret.gone) continue;
+      const gap = pixelDistance(x, y, turret.worldX, turret.worldY);
+      if (gap > bestGap) continue;
+      bestGap = gap;
+      best = turret;
+    }
+    return best;
   }
 
   /** ¿Este tile es el puesto de alguna torreta? */
@@ -168,6 +227,14 @@ export class TurretManager {
   }
 
   update(deltaSeconds: number, context: TurretContext): void {
+    // De atrás para adelante: las que cayeron salen de la lista mientras se la recorre.
+    for (let i = this.turrets.length - 1; i >= 0; i--) {
+      const turret = this.turrets[i];
+      if (!turret.gone) continue;
+      turret.destroy();
+      this.turrets.splice(i, 1);
+      context.onFallen(turret.origin, turret.post);
+    }
     for (const turret of this.turrets) turret.update(deltaSeconds, context);
   }
 

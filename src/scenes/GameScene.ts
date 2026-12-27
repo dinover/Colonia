@@ -42,6 +42,7 @@ import { Knowledge, type Discovery, type Hint } from '../sim/knowledge';
 import { Bubbles } from '../render/bubbles';
 import { EnemyManager, WaveCalendar, type EnemyContext } from '../sim/enemies';
 import { Squads, type SquadContext } from '../sim/squads';
+import { RangeRing } from '../render/rangeRing';
 import { TurretManager, type TurretContext } from '../sim/turrets';
 import type { Target } from '../sim/combat';
 import { FlowField } from '../world/flowfield';
@@ -104,6 +105,7 @@ export class GameScene extends Phaser.Scene {
   private areaLayer!: Phaser.Tilemaps.TilemapLayer;
   private cropLayer!: Phaser.Tilemaps.TilemapLayer;
   private previewLayer!: Phaser.Tilemaps.TilemapLayer;
+  private rangeRing!: RangeRing;
   private fogLayer!: Phaser.Tilemaps.TilemapLayer;
   private sky!: NightSky;
   private fx!: Effects;
@@ -288,6 +290,9 @@ export class GameScene extends Phaser.Scene {
       this.villagers.forEachLight(fn);
       this.turrets.forEachLight(fn);
     });
+    // La barra avisa que tiene el mouse después del último movimiento: sin esto,
+    // el lugar y el alcance de la torreta quedaban marcados al borde de ella.
+    if (this.mode === 'torreta' && this.previewPainted.length > 0 && this.registry.get('uiHover')) this.paintPreview(null);
     this.updateNight();
     this.refreshUi(seconds);
     this.audio?.setMood(this.currentMood());
@@ -432,6 +437,7 @@ export class GameScene extends Phaser.Scene {
     // terreno sin explorar, tiene que ver el rojo igual.
     this.previewLayer = this.layerFromData(this.filledData(-1));
     this.previewLayer.setDepth(12);
+    this.rangeRing = new RangeRing(this, 12);
   }
 
   /** Descubre permanentemente un círculo de niebla. */
@@ -553,6 +559,7 @@ export class GameScene extends Phaser.Scene {
     this.cabinTarget = {
       worldX: cabinCenter.x,
       worldY: cabinCenter.y,
+      radius: 1.5,
       // La cabaña nunca deja de ser blanco: cuando cae, se termina la partida.
       get gone() {
         return false;
@@ -563,6 +570,7 @@ export class GameScene extends Phaser.Scene {
     this.enemyContext = {
       pathQuery: enemyPathQuery,
       nearestVillager: (x, y, within) => this.villagers.nearestOutside(x, y, within),
+      nearestTurret: (x, y, within) => this.turrets.nearest(x, y, within),
       cabin: () => this.cabinTarget,
       stepHome: (tile, from) => this.enemyFlow.next(tile, from),
       stepsHome: (tile) => this.enemyFlow.stepsFrom(tile),
@@ -579,6 +587,7 @@ export class GameScene extends Phaser.Scene {
       hasOperator: (post) => this.villagers.isOperating(post),
       fire: (x, y, target, damage) =>
         this.fx.bolt(x, y, target, () => target.hurt(damage), this.knowledge.has('virotes') ? 'virote-hierro' : 'virote'),
+      onFallen: (origin, post) => this.onTurretFallen(origin, post),
     };
 
     this.colonyHooks = {
@@ -689,6 +698,7 @@ export class GameScene extends Phaser.Scene {
   private dawn(day: number): void {
     const left = this.enemies.count;
     this.enemies.clear();
+    this.turrets.repair();
     const healed = this.villagers.startDay();
     const arrived = !this.defeated && this.welcomeNewcomer();
     const night = day - 1;
@@ -921,12 +931,14 @@ export class GameScene extends Phaser.Scene {
 
     this.colony.money -= this.turretCost;
     this.placeTurret(origin, post);
+    // Ya está puesta: el alcance vuelve a verse al mover el mouse a otro lugar.
+    this.paintPreview(null);
     this.comment('torreta');
     this.enemyFlow = new FlowField(this.homeTile, (tile) => this.world.blocked[tile] === 0);
     this.decor.refresh();
 
-    const centre = TURRET.footprint / 2;
-    this.fx.dust((tileX(origin) + centre) * TILE, (tileY(origin) + centre) * TILE);
+    const { x, y } = this.turretCentre(origin);
+    this.fx.dust(x, y);
     this.ui()?.flash('torreta lista · necesita un guardia que la opere');
   }
 
@@ -934,10 +946,34 @@ export class GameScene extends Phaser.Scene {
    * Pone la torreta en el mundo, sin cobrar ni avisar. El que llama rehace
    * `enemyFlow`: al cargar una partida se hace una sola vez para todas.
    */
-  private placeTurret(origin: number, post: number): void {
+  private placeTurret(origin: number, post: number, hp?: number): void {
     for (const tile of this.turretFootprint(origin)) this.world.blocked[tile] = 1;
-    this.turrets.build(origin, post);
-    this.guardAnchors.set(-this.turrets.count, origin);
+    this.turrets.build(origin, post, hp);
+    this.guardAnchors.set(this.turretAnchor(origin), origin);
+  }
+
+  /** Clave en `guardAnchors`: negativa, para no chocar con los ids de los campos ni con la cabaña. */
+  private turretAnchor(origin: number): number {
+    return -origin - 1;
+  }
+
+  /** Los enemigos voltearon una torreta: el terreno queda libre y el de adentro, a la intemperie. */
+  private onTurretFallen(origin: number, post: number): void {
+    for (const tile of this.turretFootprint(origin)) this.world.blocked[tile] = 0;
+    this.guardAnchors.delete(this.turretAnchor(origin));
+    this.enemyFlow = new FlowField(this.homeTile, (tile) => this.world.blocked[tile] === 0);
+    this.decor.refresh();
+
+    const { x, y } = this.turretCentre(origin);
+    this.fx.collapse(x, y);
+    const id = this.villagers.turretFell(post);
+    const who = id === null ? null : (this.society?.nameOf(id) ?? 'el guardia');
+    this.ui()?.flash(who ? `cayó una torreta · ${who} sale a pelear` : 'cayó una torreta');
+  }
+
+  private turretCentre(origin: number): { x: number; y: number } {
+    const half = TURRET.footprint / 2;
+    return { x: (tileX(origin) + half) * TILE, y: (tileY(origin) + half) * TILE };
   }
 
   /** Golpe recibido por la cabaña. Si se queda sin vida, se acabó. */
@@ -1279,6 +1315,8 @@ export class GameScene extends Phaser.Scene {
     this.mode = mode;
     this.drawer.setShape(mode === 'camino' ? 'path' : 'rect');
     this.paintPreview(null);
+    // Con la tecla, el mouse ya está sobre el mapa: se ve sin tener que moverlo.
+    if (mode === 'torreta') this.previewTurret(this.input.activePointer);
     this.ui()?.setMode(mode);
   }
 
@@ -1287,8 +1325,13 @@ export class GameScene extends Phaser.Scene {
     this.setMode(this.mode === mode ? 'cultivo' : mode);
   }
 
-  /** Marca en verde o rojo dónde caería la torreta que se está por poner. */
+  /** Marca en verde o rojo dónde caería la torreta que se está por poner y hasta dónde llega. */
   private previewTurret(pointer: Phaser.Input.Pointer): void {
+    // Sobre la barra no se está eligiendo ningún lugar.
+    if (this.registry.get('uiHover')) {
+      this.paintPreview(null);
+      return;
+    }
     const origin = this.tileUnder(pointer);
     const valid = this.turretProblem(origin) === null && this.colony.money >= this.turretCost;
     const tile = this.tileset.at(
@@ -1300,10 +1343,14 @@ export class GameScene extends Phaser.Scene {
     }
     this.previewPainted.length = 0;
     for (const t of this.turretFootprint(origin)) this.paintPreviewTile(tile, t);
+
+    const { x, y } = this.turretCentre(origin);
+    this.rangeRing.show(x, y, TURRET.rangeTiles * this.knowledge.bonus.turretRange * TILE, valid);
   }
 
   /** Repinta la vista previa del trazo. `null` la borra. */
   private paintPreview(check: TileCheck | null): void {
+    this.rangeRing.hide();
     for (const t of this.previewPainted) {
       this.previewLayer.putTileAt(-1, tileX(t), tileY(t), false);
     }
@@ -1527,7 +1574,7 @@ export class GameScene extends Phaser.Scene {
     this.crops.restore(save.crops);
     this.repaintCrops();
 
-    for (const [origin, post] of save.turrets) this.placeTurret(origin, post);
+    for (const [origin, post, hp] of save.turrets) this.placeTurret(origin, post, hp);
     this.enemyFlow = new FlowField(this.homeTile, (tile) => this.world.blocked[tile] === 0);
 
     for (const tiles of save.fields) {

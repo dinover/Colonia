@@ -3,8 +3,8 @@
  *
  * Aparecen de noche en el borde de lo explorado, repartidos alrededor de la
  * aldea, y cada uno viene derecho desde su lado. Si un
- * guardia se les cruza, lo pelean; si no, siguen hasta la cabaña y se llevan
- * comida. Al amanecer los que queden se retiran: la noche es la ventana de
+ * guardia se les cruza, lo pelean; si pasan al lado de una torreta, la voltean;
+ * y si no, siguen hasta la cabaña. Al amanecer los que queden se retiran: la noche es la ventana de
  * peligro y de día el mapa vuelve a estar tranquilo.
  *
  * El blanco se recalcula cada tanto y no en cada frame, porque cada recálculo
@@ -12,7 +12,7 @@
  */
 
 import Phaser from 'phaser';
-import { BOSS, COMBAT, TILE, WAVES, type Difficulty } from '../config';
+import { BOSS, COMBAT, TILE, TURRET, WAVES, type Difficulty } from '../config';
 import { findPath, type PathQuery } from '../world/pathfinding';
 import { tileX, tileY } from '../world/areas';
 import { idx } from '../world/worldgen';
@@ -23,6 +23,7 @@ import {
   pixelDistance,
   tilesToPixels,
   unitFrame,
+  withinReach,
   type Target,
 } from './combat';
 
@@ -33,6 +34,8 @@ export interface EnemyContext {
   pathQuery: PathQuery;
   /** El aldeano con el que se cruza de cerca, o null. */
   nearestVillager: (x: number, y: number, withinPixels: number) => Target | null;
+  /** La torreta en pie que tiene al lado del camino, o null. */
+  nearestTurret: (x: number, y: number, withinPixels: number) => Target | null;
   /** La cabaña: es a lo que vienen. */
   cabin: () => Target;
   /** Próximo tile hacia la cabaña por la línea que sale de `from`, o -1 si no hay camino. */
@@ -156,9 +159,7 @@ class Enemy implements Target {
       // Lo sacaron de su línea: al terminar arma una nueva desde donde quedó.
       this.lane = -1;
       this.heading = -1;
-      const reach = tilesToPixels(COMBAT.reachTiles);
-      const gap = pixelDistance(this.worldX, this.worldY, this.victim!.worldX, this.victim!.worldY);
-      if (gap <= reach) this.strike(this.victim!, context);
+      if (withinReach(this.worldX, this.worldY, this.victim!)) this.strike(this.victim!, context);
       else this.followPath(delta);
     } else {
       this.marchHome(delta, context);
@@ -180,8 +181,10 @@ class Enemy implements Target {
   /**
    * Elige a quién ir.
    *
-   * Vienen a voltear la cabaña; solo se desvían si se cruzan a un aldeano de
-   * cerca, y a ese lo persiguen con A*, que a esa distancia es barato. El viaje
+   * Vienen a voltear la cabaña; solo se desvían si se cruzan a un aldeano o una
+   * torreta de cerca, y hasta ahí van con A*, que a esa distancia es barato. El
+   * aldeano va primero: el que está golpeando una torreta se da vuelta si lo
+   * vienen a pelear. El viaje
    * hasta la aldea, en cambio, sale por el campo de distancias: son 60 tiles o
    * más y un A* para eso es carísimo.
    */
@@ -192,15 +195,18 @@ class Enemy implements Target {
       tilesToPixels(COMBAT.encounterTiles),
     );
 
-    this.victim = villager;
-    if (!villager) return;
+    this.victim =
+      villager ?? context.nearestTurret(this.worldX, this.worldY, tilesToPixels(TURRET.sightTiles));
+    if (!this.victim) return;
 
-    const goal = idx(Math.floor(villager.worldX / TILE), Math.floor(villager.worldY / TILE));
+    // El centro de la torreta no se pisa, pero `findPath` acepta un destino
+    // ocupado y al llegar al lado ya la tiene a tiro.
+    const goal = idx(Math.floor(this.victim.worldX / TILE), Math.floor(this.victim.worldY / TILE));
     const path = findPath(this.tile, goal, context.pathQuery);
     if (path) {
       this.path = path;
       this.pathStep = 0;
-    }
+    } else this.victim = null;
   }
 
   private strike(victim: Target, context: EnemyContext): void {
@@ -225,9 +231,7 @@ class Enemy implements Target {
    */
   private marchHome(delta: number, context: EnemyContext): void {
     const cabin = context.cabin();
-    const gap = pixelDistance(this.worldX, this.worldY, cabin.worldX, cabin.worldY);
-    // La cabaña ocupa 3x3, así que el alcance se mide desde su centro.
-    if (gap <= tilesToPixels(COMBAT.reachTiles + 1.5)) {
+    if (withinReach(this.worldX, this.worldY, cabin)) {
       this.strike(cabin, context);
       return;
     }

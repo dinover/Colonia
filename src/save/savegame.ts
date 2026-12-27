@@ -17,6 +17,7 @@ import type { EnemySave } from '../sim/enemies';
 import type { JobKind } from '../sim/jobs';
 import type { KnowledgeSave } from '../sim/knowledge';
 import type { SocietySave } from '../sim/social';
+import type { TurretSave } from '../sim/turrets';
 import type { VillagerSave } from '../sim/villagers';
 import type { RunStats } from '../scenes/EndScene';
 
@@ -38,8 +39,7 @@ export interface SaveData {
   roads: number[][];
   /** Ternas planas: tile, etapa, décimas de segundo en la etapa. */
   crops: number[];
-  /** Origen y puesto de cada torreta. */
-  turrets: Array<[number, number]>;
+  turrets: TurretSave[];
   villagers: VillagerSave[];
   chosenGuards: number | null;
   /** Próximo `id` de aldeano: no se reusan, ni los de los muertos. */

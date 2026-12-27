@@ -73,6 +73,7 @@ src/
   sim/colony.ts         dinero, comida, ciclo día/noche, hambre, estado de la despensa
   sim/social.ts         vida de los aldeanos: recuerdos, relaciones, ánimo, registro
   sim/knowledge.ts      saberes: lo que la aldea aprende sola y los multiplicadores que da
+  render/rangeRing.ts   círculo de alcance al ubicar una torreta
   render/skins.ts       hojas de la aldea: la de base con las capas de lo aprendido encima
   render/decor.ts       objetos de las mejoras, detalles por población y gallinas
   render/bubbles.ts     globitos con ícono sobre los aldeanos, dibujados por código
@@ -157,8 +158,9 @@ Reglas que vienen del diseño y no hay que romper:
   `enemyDamage * COMBAT.villagerDamageMultiplier`; si se toca el daño, se toca
   `enemyDamage` y la proporción se mantiene sola.
 - Los enemigos van **a voltear la cabaña**, no a cazar gente: solo se desvían si
-  se cruzan a un aldeano a menos de `COMBAT.encounterTiles`. Que ese número sea
-  chico es la regla, no un descuido.
+  se cruzan a un aldeano a menos de `COMBAT.encounterTiles` o a una torreta a
+  menos de `TURRET.sightTiles`. Que esos números sean chicos es la regla, no un
+  descuido.
 - Los enemigos **cruzan el río**; los aldeanos no. Por eso hay dos
   `PathQuery` distintas en `setupSimulation()`.
 - **Los enemigos llegan separados**, en lugar y en tiempo. `startNight` le da a
@@ -223,6 +225,15 @@ construcciones, cada una tiene que sumar su ancla ahí.
 `enemyFlow`.** El campo se calcula una vez y no se entera solo de que apareció
 una pared; si no se rehace, los enemigos siguen queriendo pasar por donde ahora
 hay una torreta. Está hecho en `buildTurret()` y es el patrón a copiar.
+Lo mismo al revés cuando algo se cae: `onTurretFallen()` libera el terreno, rehace
+el campo y saca el ancla de la guardia.
+
+**A la torreta la pueden voltear** (`TURRET.hp`). `Turret` es un `Target` más,
+con `radius` porque se le pega en la pared y no en el centro. La baja se procesa
+en `TurretManager.update` y no en `hurt()`, para no tocar la lista en el medio del
+turno de los enemigos. El operador sale con `ousted`: pelea con los que tiene a
+`encounterTiles` sin esperar a su escuadra, y cuando no queda ninguno vuelve a
+ella. La que aguantó se arregla sola al amanecer.
 
 La torreta no dispara sin alguien adentro (`TURRET.requiresOperator`), y eso es
 diseño, no una restricción técnica: cada torreta cuesta un guardia que deja de
